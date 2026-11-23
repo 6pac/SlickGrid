@@ -9,6 +9,9 @@ import type {
   Column,
   ColumnDockingLayout,
   CSSStyleDeclarationWritable,
+  DataProviderColNameFn,
+  DataProviderFormatter,
+  DataProviderOption,
   DockedColumn,
   DockedRow,
   DragRange,
@@ -19,10 +22,14 @@ import type {
   ElementEventListener,
   Handler,
   InferDOMType,
+  ItemMetadata,
   MergeTypes,
   PinnedRows,
   RowDockingLayout,
+  RowKey,
+  RowKeyType,
   RowReference,
+  SlickDataProvider,
   StickyRows,
 } from './models/index.js';
 import type { SlickGrid } from './slick.grid.js';
@@ -1811,7 +1818,683 @@ export class DockingController<C extends Column = Column> {
 export const SlickGlobalEditorLock = new SlickEditorLock();
 
 // export Slick namespace on both global & window objects
+// ---------------------------------------------------------------------------
+// DataProvider
+// ---------------------------------------------------------------------------
+// Kept in the core module, like DockingController, so separately built IIFE files can reach
+// it as `Slick.DataProviderFactory` once `slick.core.js` loads.
+
+const DATA_PROVIDER_ERROR_PREFIX = '[SlickGrid DataProvider]';
+const RAW_SPLICE_CHUNK = 10000;
+
+function isPresent(value: unknown): boolean {
+  return value !== undefined && value !== null;
+}
+
+function isRowKey(value: unknown): value is RowKey {
+  return typeof value === 'number' || typeof value === 'string';
+}
+
+/**
+ * The source-independent part of the built-in providers: column-index and column-object
+ * addressing, row comparison and search, and row keys. Subclasses supply row access for their source.
+ */
+export abstract class SlickBaseDataProvider<T = any> implements SlickDataProvider<T> {
+  abstract dataProviderType: string;
+  colIndexFromName = null;
+  colNameFromIndex = null;
+  colNameArray = null;
+  colIndexesByName = null;
+
+  protected dataObject: any;
+  protected fnGetColNameFromIndex?: DataProviderColNameFn;
+  protected options: DataProviderOption;
+  protected version = 0;
+
+  constructor(dataObject: any, fnGetColNameFromIndex?: DataProviderColNameFn, options?: DataProviderOption) {
+    this.dataObject = dataObject;
+    this.fnGetColNameFromIndex = fnGetColNameFromIndex;
+    this.options = options || {};
+  }
+
+  abstract rowCount(): number;
+  abstract rowData(row: number): T;
+  abstract rowMetadata(row: number): ItemMetadata | null;
+  abstract getValueByColName(row: number, colName: string): any;
+  abstract setValueByColName(row: number, colName: string, value: any): void;
+  abstract setRowProps(row: number, value: any): void;
+  abstract rowAdd(row: T, atIndex?: number, expandRowLists?: boolean): number;
+  abstract rowsAdd(rows: T[], atIndex?: number, expandRowLists?: boolean): number;
+  abstract rowsRemove(atIndex: number, count: number): void;
+
+  /** Replaces the source object; the new source must be of the same type. */
+  setSourceObject(dataObject: any) {
+    this.dataObject = dataObject;
+    this.keysChanged();
+  }
+
+  getSourceObject() {
+    return this.dataObject;
+  }
+
+  rowCountUnfiltered() {
+    return this.rowCount();
+  }
+
+  rowIsLoaded(row: number) {
+    return row >= 0 && row < this.rowCount() && isPresent(this.rowData(row));
+  }
+
+  rowDataAsDict(row: number) {
+    return this.rowData(row);
+  }
+
+  rowDataAsArray(row: number, colNames?: string[]) {
+    const item = this.rowData(row) as Record<string, any>;
+    if (!isPresent(item)) {
+      return [];
+    }
+    return (colNames || Object.keys(item)).map((colName) => item[colName]);
+  }
+
+  getRowProps(row: number) {
+    return this.rowData(row);
+  }
+
+  getValue(row: number, colIndexOrName: number | string) {
+    return this.getValueByColName(row, this.toColName(colIndexOrName));
+  }
+
+  setValue(row: number, colIndexOrName: number | string, value: any) {
+    this.setValueByColName(row, this.toColName(colIndexOrName), value);
+  }
+
+  getValueByColIndex(row: number, colIndex: number) {
+    return this.getValueByColName(row, this.colNameOf(colIndex));
+  }
+
+  setValueByColIndex(row: number, colIndex: number, value: any) {
+    this.setValueByColName(row, this.colNameOf(colIndex), value);
+  }
+
+  getValueByColObject(row: number, column: Column) {
+    return this.getValueByColName(row, column.field);
+  }
+
+  setValueByColObject(row: number, column: Column, value: any) {
+    this.setValueByColName(row, column.field, value);
+  }
+
+  newRow() {
+    return {} as T;
+  }
+
+  cloneRow(row: number | T) {
+    return Object.assign({}, this.toRowObject(row)) as T;
+  }
+
+  rowsDifferent(row1: number | T, row2: number | T, colNames?: string[]) {
+    const a = (this.toRowObject(row1) || {}) as Record<string, any>;
+    const b = (this.toRowObject(row2) || {}) as Record<string, any>;
+    const names = colNames || Array.from(new Set(Object.keys(a).concat(Object.keys(b))));
+    return names.some((colName) => a[colName] !== b[colName]);
+  }
+
+  findValue(value: any, colIndexOrName: number | string, startRow?: number, useNonStrictEquality?: boolean) {
+    const colName = this.toColName(colIndexOrName);
+    for (let i = startRow || 0, m = this.rowCount(); i < m; i++) {
+      const cellValue = this.getValueByColName(i, colName);
+      // eslint-disable-next-line eqeqeq
+      if (useNonStrictEquality ? value == cellValue : value === cellValue) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  // row keys
+
+  get rowKeyType(): RowKeyType {
+    return this.options.rowKeyType || this.detectRowKeyType();
+  }
+
+  rowKey(row: number): RowKey {
+    if (this.rowKeyType === 'id') {
+      const id = (this.rowData(row) as Record<string, any> | undefined)?.[this.getIdProperty()];
+      // rows without an id (group and totals rows) fall back to their view row, as the grid always has
+      if (isRowKey(id)) {
+        return id;
+      }
+    }
+    return row;
+  }
+
+  rowIndexFromKey(key: RowKey): number | undefined {
+    if (this.rowKeyType === 'id') {
+      return this.rowIndexFromId(key);
+    }
+    return typeof key === 'number' && Number.isInteger(key) && key >= 0 && key < this.rowCount() ? key : undefined;
+  }
+
+  rowDataFromKey(key: RowKey): T | undefined {
+    const row = this.rowIndexFromKey(key);
+    return row === undefined ? undefined : this.rowData(row);
+  }
+
+  keyVersion() {
+    return this.version;
+  }
+
+  mapRowsToKeys(rows: number[]) {
+    const count = this.rowCount();
+    return rows.filter((row) => row >= 0 && row < count).map((row) => this.rowKey(row));
+  }
+
+  mapKeysToRows(keys: RowKey[]) {
+    const rows: number[] = [];
+    keys.forEach((key) => {
+      const row = this.rowIndexFromKey(key);
+      if (row !== undefined) {
+        rows.push(row);
+      }
+    });
+    return rows;
+  }
+
+  protected getIdProperty() {
+    return this.options.idProperty || 'id';
+  }
+
+  protected detectRowKeyType(): RowKeyType {
+    return 'index';
+  }
+
+  /** Linear scan; providers with an id index override this. */
+  protected rowIndexFromId(key: RowKey): number | undefined {
+    const idProperty = this.getIdProperty();
+    for (let i = 0, m = this.rowCount(); i < m; i++) {
+      if ((this.rowData(i) as Record<string, any> | undefined)?.[idProperty] === key) {
+        return i;
+      }
+    }
+    return undefined;
+  }
+
+  protected keysChanged() {
+    this.version++;
+  }
+
+  protected toRowObject(row: number | T) {
+    return typeof row === 'number' ? this.rowData(row) : row;
+  }
+
+  protected toColName(colIndexOrName: number | string) {
+    return typeof colIndexOrName === 'number' ? this.colNameOf(colIndexOrName) : colIndexOrName;
+  }
+
+  protected colNameOf(colIndex: number) {
+    const colName = this.fnGetColNameFromIndex?.(colIndex);
+    if (colName === undefined) {
+      throw new Error(`${DATA_PROVIDER_ERROR_PREFIX} column index ${colIndex} cannot be resolved to a field name; pass fnGetColNameFromIndex to DataProviderFactory.`);
+    }
+    return colName;
+  }
+
+  protected unsupported(method: string): never {
+    throw new Error(`${DATA_PROVIDER_ERROR_PREFIX} ${method}() is not supported by a '${this.dataProviderType}' provider.`);
+  }
+}
+
+/** Provider over a plain array of items (key/value objects). */
+export class SlickArrayDataProvider<T = any> extends SlickBaseDataProvider<T> {
+  dataProviderType = 'plain javascript object';
+  protected rowsById?: Map<RowKey, number>;
+  protected keyedLength: number;
+
+  constructor(dataObject: T[], fnGetColNameFromIndex?: DataProviderColNameFn, options?: DataProviderOption) {
+    super(dataObject, fnGetColNameFromIndex, options);
+    this.keyedLength = dataObject.length;
+  }
+
+  rowCount() {
+    return this.dataObject.length;
+  }
+
+  rowData(row: number): T {
+    return this.dataObject[row];
+  }
+
+  rowMetadata(_row: number): ItemMetadata | null {
+    return null;
+  }
+
+  getValueByColName(row: number, colName: string) {
+    return this.dataObject[row]?.[colName];
+  }
+
+  setValueByColName(row: number, colName: string, value: any) {
+    this.dataObject[row][colName] = value;
+  }
+
+  setRowProps(row: number, value: any) {
+    this.dataObject[row] = value;
+    this.keysChanged();
+  }
+
+  rowAdd(row: T, atIndex?: number) {
+    const at = atIndex ?? this.dataObject.length;
+    this.dataObject.splice(at, 0, row);
+    this.keysChanged();
+    return at;
+  }
+
+  rowsAdd(rows: T[], atIndex?: number) {
+    const at = atIndex ?? this.dataObject.length;
+    for (let i = 0; i < rows.length; i += RAW_SPLICE_CHUNK) {
+      this.dataObject.splice(at + i, 0, ...rows.slice(i, i + RAW_SPLICE_CHUNK));
+    }
+    this.keysChanged();
+    return at + rows.length - 1;
+  }
+
+  rowsRemove(atIndex: number, count: number) {
+    this.dataObject.splice(atIndex, count);
+    this.keysChanged();
+  }
+
+  /** Index keys are view rows, so they shift whenever the array's length changes, even from outside the provider. */
+  keyVersion() {
+    if (this.dataObject.length !== this.keyedLength) {
+      this.keysChanged();
+    }
+    return this.version;
+  }
+
+  protected detectRowKeyType(): RowKeyType {
+    const first = this.dataObject[0];
+    return (this.options.idProperty || (isPresent(first) && isRowKey(first[this.getIdProperty()]))) ? 'id' : 'index';
+  }
+
+  /** Lazy id map, checked on every hit and rebuilt on a stale hit or a miss, so outside changes to the array are picked up. */
+  protected rowIndexFromId(key: RowKey) {
+    const idProperty = this.getIdProperty();
+    const cached = this.rowsById?.get(key);
+    if (cached !== undefined && this.dataObject[cached]?.[idProperty] === key) {
+      return cached;
+    }
+    const rowsById = new Map<RowKey, number>();
+    for (let i = 0, m = this.dataObject.length; i < m; i++) {
+      const id = this.dataObject[i]?.[idProperty];
+      if (isRowKey(id)) {
+        rowsById.set(id, i);
+      }
+    }
+    this.rowsById = rowsById;
+    return rowsById.get(key);
+  }
+
+  protected keysChanged() {
+    super.keysChanged();
+    this.rowsById = undefined;
+    this.keyedLength = this.dataObject.length;
+  }
+}
+
+/**
+ * Provider over a Slick.DataView, or any DataView-like object with the same id API. Rows are view rows;
+ * adds and removes go to the underlying items through their ids, then the DataView refreshes.
+ */
+export class SlickDataViewDataProvider<T = any> extends SlickBaseDataProvider<T> {
+  dataProviderType = 'Slick.DataView';
+
+  rowCount() {
+    return this.dataObject.getLength();
+  }
+
+  rowCountUnfiltered() {
+    return typeof this.dataObject.getItemCount === 'function' ? this.dataObject.getItemCount() : this.rowCount();
+  }
+
+  rowData(row: number): T {
+    return this.dataObject.getItem(row);
+  }
+
+  rowMetadata(row: number): ItemMetadata | null {
+    return this.dataObject.getItemMetadata?.(row) ?? null;
+  }
+
+  getValueByColName(row: number, colName: string) {
+    return this.dataObject.getItem(row)?.[colName];
+  }
+
+  /** Writes into the item, then tells the DataView it changed so the row re-renders (and re-filters). */
+  setValueByColName(row: number, colName: string, value: any) {
+    const item = this.dataObject.getItem(row);
+    const id = item[this.getIdProperty()];
+    item[colName] = value;
+    if (isRowKey(id)) {
+      this.dataObject.updateItem(id, item);
+    }
+  }
+
+  setRowProps(_row: number, value: any) {
+    this.dataObject.updateItem(value[this.getIdProperty()], value);
+  }
+
+  rowAdd(row: T, atIndex?: number) {
+    const before = this.itemIndexAtOrAfter(atIndex);
+    if (before === undefined) {
+      this.dataObject.addItem(row);
+    } else {
+      this.dataObject.insertItem(before, row);
+    }
+    return this.dataObject.getRowById((row as Record<string, any>)[this.getIdProperty()]) ?? -1;
+  }
+
+  rowsAdd(rows: T[], atIndex?: number) {
+    if (!rows.length) {
+      return -1;
+    }
+    const before = this.itemIndexAtOrAfter(atIndex);
+    if (before === undefined) {
+      this.dataObject.addItems(rows);
+    } else {
+      this.dataObject.insertItems(before, rows);
+    }
+    return this.dataObject.getRowById((rows[rows.length - 1] as Record<string, any>)[this.getIdProperty()]) ?? -1;
+  }
+
+  rowsRemove(atIndex: number, count: number) {
+    const ids: RowKey[] = [];
+    const idProperty = this.getIdProperty();
+    for (let row = atIndex, end = Math.min(atIndex + count, this.rowCount()); row < end; row++) {
+      const id = this.dataObject.getItem(row)?.[idProperty];
+      if (isRowKey(id)) {
+        ids.push(id);
+      }
+    }
+    this.dataObject.deleteItems(ids);
+  }
+
+  rowDataFromKey(key: RowKey): T | undefined {
+    return this.rowKeyType === 'id' ? this.dataObject.getItemById(key) : super.rowDataFromKey(key);
+  }
+
+  protected getIdProperty() {
+    return this.options.idProperty || this.dataObject.getIdPropertyName?.() || 'id';
+  }
+
+  protected detectRowKeyType(): RowKeyType {
+    return 'id';
+  }
+
+  protected rowIndexFromId(key: RowKey) {
+    return this.dataObject.getRowById(key) ?? undefined;
+  }
+
+  /** Item index of the first data row at or after view row `row`, skipping group rows; undefined means append. */
+  protected itemIndexAtOrAfter(row?: number) {
+    if (row === undefined) {
+      return undefined;
+    }
+    const idProperty = this.getIdProperty();
+    for (let r = Math.max(row, 0), m = this.rowCount(); r < m; r++) {
+      const id = this.dataObject.getItem(r)?.[idProperty];
+      if (isRowKey(id)) {
+        return this.dataObject.getIdxById(id);
+      }
+    }
+    return undefined;
+  }
+}
+
+/** Provider over a custom data view (`getLength`/`getItem`/`getItemMetadata`): read and edit in place, no adds or removes. */
+export class SlickCustomDataViewDataProvider<T = any> extends SlickBaseDataProvider<T> {
+  dataProviderType = 'Slick.CustomDataView';
+
+  rowCount() {
+    return this.dataObject.getLength();
+  }
+
+  rowData(row: number): T {
+    return this.dataObject.getItem(row);
+  }
+
+  rowMetadata(row: number): ItemMetadata | null {
+    return this.dataObject.getItemMetadata?.(row) ?? null;
+  }
+
+  getValueByColName(row: number, colName: string) {
+    return typeof this.dataObject.getCellValue === 'function'
+      ? this.dataObject.getCellValue(row, colName)
+      : this.dataObject.getItem(row)?.[colName];
+  }
+
+  setValueByColName(row: number, colName: string, value: any) {
+    this.dataObject.getItem(row)[colName] = value;
+  }
+
+  setRowProps(_row: number, _value: any) {
+    this.unsupported('setRowProps');
+  }
+
+  rowAdd(_row: T, _atIndex?: number): number {
+    return this.unsupported('rowAdd');
+  }
+
+  rowsAdd(_rows: T[], _atIndex?: number): number {
+    return this.unsupported('rowsAdd');
+  }
+
+  rowsRemove(_atIndex: number, _count: number) {
+    this.unsupported('rowsRemove');
+  }
+
+  protected getIdProperty() {
+    return this.options.idProperty || this.dataObject.getIdPropertyName?.() || 'id';
+  }
+
+  protected detectRowKeyType(): RowKeyType {
+    if (this.options.idProperty || typeof this.dataObject.getRowById === 'function') {
+      return 'id';
+    }
+    const first = this.dataObject.getLength() ? this.dataObject.getItem(0) : undefined;
+    return isPresent(first) && isRowKey(first[this.getIdProperty()]) ? 'id' : 'index';
+  }
+
+  protected rowIndexFromId(key: RowKey) {
+    if (typeof this.dataObject.getRowById === 'function') {
+      return this.dataObject.getRowById(key) ?? undefined;
+    }
+    return super.rowIndexFromId(key);
+  }
+}
+
+/** One-row provider over a plain dict: the composite editor's form values, and a handy test double. */
+export class SlickDictDataProvider<T = any> extends SlickBaseDataProvider<T> {
+  dataProviderType = 'dict';
+
+  constructor(dict: T, fnGetColNameFromIndex?: DataProviderColNameFn, options?: DataProviderOption) {
+    super(dict, fnGetColNameFromIndex, options);
+  }
+
+  rowCount() {
+    return 1;
+  }
+
+  rowData(row: number): T {
+    return (row === 0 ? this.dataObject : undefined) as T;
+  }
+
+  rowMetadata(_row: number): ItemMetadata | null {
+    return null;
+  }
+
+  getValueByColName(row: number, colName: string) {
+    return row === 0 ? this.dataObject[colName] : undefined;
+  }
+
+  setValueByColName(row: number, colName: string, value: any) {
+    this.checkRow(row);
+    this.dataObject[colName] = value;
+  }
+
+  setRowProps(row: number, value: any) {
+    this.checkRow(row);
+    this.dataObject = value;
+  }
+
+  rowAdd(_row: T, _atIndex?: number): number {
+    return this.unsupported('rowAdd');
+  }
+
+  rowsAdd(_rows: T[], _atIndex?: number): number {
+    return this.unsupported('rowsAdd');
+  }
+
+  rowsRemove(_atIndex: number, _count: number) {
+    this.unsupported('rowsRemove');
+  }
+
+  protected checkRow(row: number) {
+    if (row !== 0) {
+      throw new Error(`${DATA_PROVIDER_ERROR_PREFIX} a dict provider has a single row 0, not row ${row}.`);
+    }
+  }
+}
+
+/**
+ * Row keys for an index-keyed source whose view is a `rowIndexMap` (view row -> store index), as in FlexTable.
+ * A key is the store index, so it survives filter, sort, group and paging; the reverse map is built on first
+ * lookup and again whenever `getVersion()` changes, which the source bumps when its map changes.
+ */
+export class SlickRowIndexMapKeys {
+  readonly rowKeyType: RowKeyType = 'index';
+  protected getRowIndexMap: () => number[];
+  protected getVersion: () => number;
+  protected viewRowByKey?: Map<number, number>;
+  protected builtMap?: number[];
+  protected builtVersion?: number;
+
+  constructor(getRowIndexMap: () => number[], getVersion: () => number) {
+    this.getRowIndexMap = getRowIndexMap;
+    this.getVersion = getVersion;
+  }
+
+  rowKey(row: number): RowKey {
+    return this.getRowIndexMap()[row];
+  }
+
+  rowIndexFromKey(key: RowKey): number | undefined {
+    if (typeof key !== 'number') {
+      return undefined;
+    }
+    const rowIndexMap = this.getRowIndexMap();
+    const version = this.getVersion();
+    if (!this.viewRowByKey || this.builtVersion !== version || this.builtMap !== rowIndexMap) {
+      const viewRowByKey = new Map<number, number>();
+      for (let row = 0, m = rowIndexMap.length; row < m; row++) {
+        viewRowByKey.set(rowIndexMap[row], row);
+      }
+      this.viewRowByKey = viewRowByKey;
+      this.builtMap = rowIndexMap;
+      this.builtVersion = version;
+    }
+    return this.viewRowByKey.get(key);
+  }
+
+  keyVersion() {
+    return this.getVersion();
+  }
+
+  /**
+   * Remaps keys held across a hard delete of `removedKeys` from the store: removed keys are dropped and every
+   * other key moves down past the removed keys below it.
+   */
+  static remapAfterRemove(keys: number[], removedKeys: number[]) {
+    const removed = removedKeys.slice().sort((a, b) => a - b);
+    const removedSet = new Set(removed);
+    const remapped: number[] = [];
+    keys.forEach((key) => {
+      if (!removedSet.has(key)) {
+        let lo = 0;
+        let hi = removed.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (removed[mid] < key) {
+            lo = mid + 1;
+          } else {
+            hi = mid;
+          }
+        }
+        remapped.push(key - lo);
+      }
+    });
+    return remapped;
+  }
+}
+
+/**
+ * Fills in index-keyed row-key methods on an external provider that predates them (e.g. an older
+ * FlexTable adaptor). Members the provider already has are left alone. The default keys are view rows,
+ * which is how the grid identified id-less rows before providers existed.
+ */
+function withDefaultRowKeys<T>(provider: any): SlickDataProvider<T> {
+  if (typeof provider.rowKey !== 'function') {
+    provider.rowKeyType = 'index';
+    provider.rowKey = (row: number) => row;
+    provider.rowIndexFromKey = (key: RowKey) =>
+      (typeof key === 'number' && Number.isInteger(key) && key >= 0 && key < provider.rowCount() ? key : undefined);
+  }
+  if (typeof provider.mapRowsToKeys !== 'function') {
+    provider.mapRowsToKeys = SlickBaseDataProvider.prototype.mapRowsToKeys;
+  }
+  if (typeof provider.mapKeysToRows !== 'function') {
+    provider.mapKeysToRows = SlickBaseDataProvider.prototype.mapKeysToRows;
+  }
+  return provider;
+}
+
+/**
+ * Wraps a data source in the uniform DataProvider API:
+ * - a plain array of items;
+ * - a Slick.DataView (or a DataView-like object with `getRowById`/`getItemById`/`getIdPropertyName`);
+ * - an object that already is a provider (anything with a `dataProviderType`, e.g. a FlexTable adaptor), used as-is;
+ * - a custom data view (`getLength`/`getItem`).
+ *
+ * `fnGetColNameFromIndex` translates column indexes to field names for sources addressed by name;
+ * the grid passes its own.
+ */
+export function DataProviderFactory<T = any>(dataObject: any, fnGetColNameFromIndex?: DataProviderColNameFn, options?: DataProviderOption): SlickDataProvider<T> {
+  if (Array.isArray(dataObject)) {
+    return new SlickArrayDataProvider<T>(dataObject, fnGetColNameFromIndex, options);
+  }
+  if (dataObject && typeof dataObject.dataProviderType === 'string') {
+    if (dataObject.dataProviderType === 'Slick.DataView') {
+      return new SlickDataViewDataProvider<T>(dataObject, fnGetColNameFromIndex, options);
+    }
+    return withDefaultRowKeys<T>(dataObject);
+  }
+  if (dataObject && typeof dataObject.getRowById === 'function' && typeof dataObject.getItemById === 'function' && typeof dataObject.getIdPropertyName === 'function') {
+    return new SlickDataViewDataProvider<T>(dataObject, fnGetColNameFromIndex, options);
+  }
+  if (dataObject && typeof dataObject.getLength === 'function' && typeof dataObject.getItem === 'function') {
+    return new SlickCustomDataViewDataProvider<T>(dataObject, fnGetColNameFromIndex, options);
+  }
+  throw new Error(`${DATA_PROVIDER_ERROR_PREFIX} unsupported data source: expected an array, a DataView, a custom data view or an object with a dataProviderType.`);
+}
+
+/** Marks a formatter as using the DataProvider convention `(row, cell, value, columnDef, grid, dataProvider, hasRow)`. */
+export function markDPFormatter<T = any>(formatter: (...args: Parameters<DataProviderFormatter<T>>) => ReturnType<DataProviderFormatter<T>>): DataProviderFormatter<T> {
+  (formatter as DataProviderFormatter<T>).usesDataProvider = true;
+  return formatter as DataProviderFormatter<T>;
+}
+
 const SlickCore = {
+  DataProviderFactory,
+  DictProvider: SlickDictDataProvider,
+  RowIndexMapKeys: SlickRowIndexMapKeys,
+  markDPFormatter,
   DockingController,
   Event: SlickEvent,
   EventData: SlickEventData,
