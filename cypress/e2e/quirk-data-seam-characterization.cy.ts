@@ -7,7 +7,7 @@
  * - data accessors: getData, getDataLength, getDataItem (identity), getCellValue
  * - render: formatter arguments (row, cell, value, columnDef, dataContext, grid) and output
  * - metadata: per-row cssClasses, per-column formatter override, per-row height
- * - edit: editor loadValue(item)/applyValue(item, state), onCellChange payload, item mutation
+ * - edit: editor loadValue(item)/applyValue(item, state), onCellChange payload (plus `provider` since Phase 2), item mutation
  * - add-new-row: applyValue on a fresh {} item, onAddNewRow payload
  * - row identity: getRowIdentity and docking row-reference resolution (id vs index fallback)
  * - aria-rowcount after render
@@ -189,7 +189,7 @@ const harnessHtml = `<!doctype html>
       check(p + 'edited cell re-rendered', cellText(ctx, 1, 0) === 'fmt:Edited 1', cellText(ctx, 1, 0));
       var cc = ctx.log.cellChange[0];
       check(p + 'onCellChange row/cell/item/column/grid', !!cc && cc.row === 1 && cc.cell === 0 && cc.item === ctx.items[1] && cc.column.id === 'title' && cc.grid === g);
-      check(p + 'onCellChange payload keys', !!cc && Object.keys(cc).sort().join(',') === 'cell,column,command,grid,item,row', cc && Object.keys(cc).sort().join(','));
+      check(p + 'onCellChange payload keys', !!cc && Object.keys(cc).sort().join(',') === 'cell,column,command,grid,item,provider,row' && cc.provider === g.getDataProvider(), cc && Object.keys(cc).sort().join(','));
 
       // add-new-row
       ctx.log.applyValueArgs.length = 0;
@@ -203,7 +203,7 @@ const harnessHtml = `<!doctype html>
       check(p + 'onAddNewRow fired with item and column', !!an && an.item === nav.item && an.item.title === 'Brand new' && an.column.id === 'title');
       check(p + 'new item is a plain object with only the edited field', !!an && Object.keys(an.item).join(',') === 'title', an && Object.keys(an.item).join(','));
       check(p + 'grid does not add the row itself', g.getDataLength() === ROWS, g.getDataLength());
-      check(p + 'onAddNewRow payload keys', !!an && Object.keys(an).sort().join(',') === 'column,grid,item', an && Object.keys(an).sort().join(','));
+      check(p + 'onAddNewRow payload keys', !!an && Object.keys(an).sort().join(',') === 'column,grid,item,provider' && an.provider === g.getDataProvider(), an && Object.keys(an).sort().join(','));
 
       g.destroy();
     });

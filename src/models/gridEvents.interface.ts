@@ -1,20 +1,20 @@
-import type { Column, CompositeEditorOption, CssStyleHash, Editor, EditorValidationResult, GridOption } from './index.js';
+import type { Column, CompositeEditorOption, CssStyleHash, Editor, EditorValidationResult, GridOption, SlickDataProvider } from './index.js';
 import type { SlickGrid } from '../slick.grid.js';
 import type { SlickRange, SlickCopyRange } from '../slick.core.js';
 export interface SlickGridArg { grid: SlickGrid; }
 export interface OnActiveCellChangedEventArgs extends SlickGridArg { cell: number; row: number; }
-export interface OnAddNewRowEventArgs extends SlickGridArg { item: any; column: Column; }
+export interface OnAddNewRowEventArgs extends SlickGridArg { item: any; column: Column; provider?: SlickDataProvider; }
 export interface OnAfterSetColumnsEventArgs extends SlickGridArg { newColumns: Column[]; }
 export interface OnAutosizeColumnsEventArgs extends SlickGridArg { columns: Column[]; }
 export interface OnColumnsEventArgs extends SlickGridArg { columns: Column[]; }
 export interface OnBeforeCellEditorDestroyEventArgs extends SlickGridArg { editor: Editor; }
 export interface OnBeforeColumnsResizeEventArgs extends SlickGridArg { triggeredByColumn: string; }
-export interface OnBeforeEditCellEventArgs extends SlickGridArg { row?: number; cell?: number; item: any; column: Column; target?: 'grid' | 'composite'; compositeEditorOptions?: CompositeEditorOption; }
+export interface OnBeforeEditCellEventArgs extends SlickGridArg { row?: number; cell?: number; item: any; column: Column; target?: 'grid' | 'composite'; compositeEditorOptions?: CompositeEditorOption; provider?: SlickDataProvider; }
 export interface OnBeforeHeaderCellDestroyEventArgs extends SlickGridArg { node: HTMLElement; column: Column; }
 export interface OnBeforeHeaderRowCellDestroyEventArgs extends SlickGridArg { node: HTMLElement; column: Column; }
 export interface OnBeforeFooterRowCellDestroyEventArgs extends SlickGridArg { node: HTMLElement; column: Column; }
 export interface OnBeforeSetColumnsEventArgs extends SlickGridArg { previousColumns: Column[]; newColumns: Column[]; }
-export interface OnCellChangeEventArgs extends SlickGridArg { row: number; cell: number; item: any; column: Column; }
+export interface OnCellChangeEventArgs extends SlickGridArg { row: number; cell: number; item: any; column: Column; provider?: SlickDataProvider; }
 export interface OnCellCssStylesChangedEventArgs extends SlickGridArg { key: string; hash: CssStyleHash; }
 export interface OnColumnsDragEventArgs extends SlickGridArg { triggeredByColumn: string; resizeHandle: HTMLDivElement; }
 export interface OnColumnsReorderedEventArgs extends SlickGridArg { impactedColumns: Column[]; previousColumnOrder: Array<string | number>; }

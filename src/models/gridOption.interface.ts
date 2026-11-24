@@ -16,6 +16,7 @@ import type {
   GridAutosizeColsModeValue,
   GridMenuOption,
   ItemMetadata,
+  SlickDataProvider,
   SlickGridModel,
 } from './index.js';
 import type { SlickEditorLock } from '../slick.core.js';
@@ -41,6 +42,9 @@ export interface CssStyleHash {
 export interface GridOption<C extends BaseColumn = BaseColumn> {
   /** Defaults to `div.slick-cell.dnd, div.slick-cell.cell-reorder`, CSS selector of the closest cell ancestor that allows a row drag to start. */
   allowDragFromClosest?: string;
+
+  /** Extra edit gate: return false to make a cell read-only. Runs after the grid's own checks. */
+  allowEditFn?: (row: number, cell: number, grid: SlickGridModel, dataProvider: SlickDataProvider) => boolean;
   /** Shared pixel budgets and overflow behavior for pinned and sticky rows/columns. */
   docking?: DockingOption;
   /** CSS class name used on newly added row */
@@ -138,6 +142,13 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
    * it will first try to find it in the Column that the user is hovering over or else (when not found) go and try to find it in the Grid Options
    */
   customTooltip?: CustomTooltipOption;
+
+  /**
+   * The provider the grid reads and writes rows through. When omitted, the grid wraps its `data` with
+   * `DataProviderFactory`. Read at construction only; `setData()` then hands new data to this provider's
+   * `setSourceObject()`.
+   */
+  dataProvider?: SlickDataProvider;
 
   /** Data item column value extractor (getter) that can be used by the Excel like copy buffer plugin */
   dataItemColumnValueExtractor?: null | ((item: any, columnDef: C) => any);

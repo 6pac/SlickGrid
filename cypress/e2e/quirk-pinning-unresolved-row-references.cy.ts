@@ -35,10 +35,12 @@ const harnessHtml = `<!doctype html>
   var data = [];
   for (var i = 0; i < N; i++) { data.push({ id: i, a: 'row-' + i }); }
   var scans = 0;
-  data.findIndex = function () { scans++; return Array.prototype.findIndex.apply(this, arguments); };
   var gridA = new Slick.Grid('#gridA', data, columns, Object.assign({
     pinning: { rows: { top: ['pending-row'], bottom: [{ id: 'pending-too' }] } }
   }, base));
+  var providerA = gridA.getDataProvider();
+  var rowIndexFromKey = providerA.rowIndexFromKey;
+  providerA.rowIndexFromKey = function () { scans++; return rowIndexFromKey.apply(this, arguments); };
 
   // Grid B: a DataView; the referenced id does not exist yet.
   var dataViewB = new Slick.Data.DataView();

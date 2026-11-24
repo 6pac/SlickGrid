@@ -322,7 +322,7 @@ describe('SlickGrid unified pinning', () => {
       rows
     );
     const internals = slickGrid as any;
-    const findIndexSpy = vi.spyOn(rows, 'findIndex');
+    const findIndexSpy = vi.spyOn(slickGrid.getDataProvider(), 'rowIndexFromKey');
     internals.dockingRowIndexByReference.clear();
 
     for (let scrollTop = 0; scrollTop < 60; scrollTop++) {
@@ -350,7 +350,7 @@ describe('SlickGrid unified pinning', () => {
     const slickGrid = createGrid();
     const internals = slickGrid as any;
     const getRowById = vi.fn().mockReturnValue(undefined);
-    internals.data = { getRowById };
+    internals.data = { getRowById, getLength: () => 1, getItem: () => ({}) };
 
     expect(internals.resolveDockingRowIndex('pending-row')).toBeUndefined();
     expect(internals.resolveDockingRowIndex('pending-row')).toBeUndefined();
@@ -1049,7 +1049,7 @@ describe('SlickGrid unified pinning', () => {
     expect(internals.resolveDockingRowIndex(1.5)).toBeUndefined();
     internals.data = [{ id: 'row-a' }];
     expect(internals.resolveDockingRowIndex('row-a')).toBe(0);
-    internals.data = { getRowById: vi.fn().mockReturnValueOnce(1).mockReturnValue(undefined) };
+    internals.data = { getRowById: vi.fn().mockReturnValueOnce(1).mockReturnValue(undefined), getLength: () => 2, getItem: () => ({}) };
     expect(internals.resolveDockingRowIndex('from-view')).toBe(1);
     expect(internals.resolveDockingRowIndex('missing')).toBeUndefined();
 

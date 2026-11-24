@@ -2064,8 +2064,9 @@ export class SlickArrayDataProvider<T = any> extends SlickBaseDataProvider<T> {
     return this.dataObject[row];
   }
 
-  rowMetadata(_row: number): ItemMetadata | null {
-    return null;
+  rowMetadata(row: number): ItemMetadata | null {
+    const source = this.dataObject as any;
+    return typeof source.getItemMetadata === 'function' ? source.getItemMetadata(row) : null;
   }
 
   getValueByColName(row: number, colName: string) {
@@ -2248,16 +2249,19 @@ export class SlickDataViewDataProvider<T = any> extends SlickBaseDataProvider<T>
   }
 }
 
-/** Provider over a custom data view (`getLength`/`getItem`/`getItemMetadata`): read and edit in place, no adds or removes. */
+/**
+ * Provider over a custom data view (`getLength`/`getItem`/`getItemMetadata`): read and edit in place, no adds or
+ * removes. Like the grid before providers, it falls back to `length` and `[row]` when the view lacks those methods.
+ */
 export class SlickCustomDataViewDataProvider<T = any> extends SlickBaseDataProvider<T> {
   dataProviderType = 'Slick.CustomDataView';
 
-  rowCount() {
-    return this.dataObject.getLength();
+  rowCount(): number {
+    return typeof this.dataObject.getLength === 'function' ? this.dataObject.getLength() : this.dataObject.length || 0;
   }
 
   rowData(row: number): T {
-    return this.dataObject.getItem(row);
+    return typeof this.dataObject.getItem === 'function' ? this.dataObject.getItem(row) : this.dataObject[row];
   }
 
   rowMetadata(row: number): ItemMetadata | null {
@@ -2267,11 +2271,11 @@ export class SlickCustomDataViewDataProvider<T = any> extends SlickBaseDataProvi
   getValueByColName(row: number, colName: string) {
     return typeof this.dataObject.getCellValue === 'function'
       ? this.dataObject.getCellValue(row, colName)
-      : this.dataObject.getItem(row)?.[colName];
+      : (this.rowData(row) as Record<string, any> | undefined)?.[colName];
   }
 
   setValueByColName(row: number, colName: string, value: any) {
-    this.dataObject.getItem(row)[colName] = value;
+    (this.rowData(row) as Record<string, any>)[colName] = value;
   }
 
   setRowProps(_row: number, _value: any) {
@@ -2298,8 +2302,8 @@ export class SlickCustomDataViewDataProvider<T = any> extends SlickBaseDataProvi
     if (this.options.idProperty || typeof this.dataObject.getRowById === 'function') {
       return 'id';
     }
-    const first = this.dataObject.getLength() ? this.dataObject.getItem(0) : undefined;
-    return isPresent(first) && isRowKey(first[this.getIdProperty()]) ? 'id' : 'index';
+    const first = this.rowCount() ? this.rowData(0) as Record<string, any> : undefined;
+    return isPresent(first) && isRowKey(first?.[this.getIdProperty()]) ? 'id' : 'index';
   }
 
   protected rowIndexFromId(key: RowKey) {
@@ -2460,7 +2464,7 @@ function withDefaultRowKeys<T>(provider: any): SlickDataProvider<T> {
  * - a plain array of items;
  * - a Slick.DataView (or a DataView-like object with `getRowById`/`getItemById`/`getIdPropertyName`);
  * - an object that already is a provider (anything with a `dataProviderType`, e.g. a FlexTable adaptor), used as-is;
- * - a custom data view (`getLength`/`getItem`).
+ * - any other object, as a custom data view (`getLength`/`getItem`, falling back to `length`/`[row]`).
  *
  * `fnGetColNameFromIndex` translates column indexes to field names for sources addressed by name;
  * the grid passes its own.
@@ -2478,7 +2482,7 @@ export function DataProviderFactory<T = any>(dataObject: any, fnGetColNameFromIn
   if (dataObject && typeof dataObject.getRowById === 'function' && typeof dataObject.getItemById === 'function' && typeof dataObject.getIdPropertyName === 'function') {
     return new SlickDataViewDataProvider<T>(dataObject, fnGetColNameFromIndex, options);
   }
-  if (dataObject && typeof dataObject.getLength === 'function' && typeof dataObject.getItem === 'function') {
+  if (dataObject && typeof dataObject === 'object') {
     return new SlickCustomDataViewDataProvider<T>(dataObject, fnGetColNameFromIndex, options);
   }
   throw new Error(`${DATA_PROVIDER_ERROR_PREFIX} unsupported data source: expected an array, a DataView, a custom data view or an object with a dataProviderType.`);
@@ -2491,6 +2495,7 @@ export function markDPFormatter<T = any>(formatter: (...args: Parameters<DataPro
 }
 
 const SlickCore = {
+  BaseDataProvider: SlickBaseDataProvider,
   DataProviderFactory,
   DictProvider: SlickDictDataProvider,
   RowIndexMapKeys: SlickRowIndexMapKeys,
@@ -2583,7 +2588,7 @@ const SlickCore = {
 export const {
   EditorLock, Event, EventData, EventHandler, Group, GroupTotals, NonDataRow, Range, CopyRange, DragExtendHandle,
   RegexSanitizer, GlobalEditorLock, keyCode, preClickClassName, GridAutosizeColsMode, ColAutosizeMode,
-  RowSelectionMode, CellSelectionMode, ValueFilterMode, WidthEvalMode
+  RowSelectionMode, CellSelectionMode, ValueFilterMode, WidthEvalMode, BaseDataProvider, DictProvider, RowIndexMapKeys
 } = SlickCore;
 
 // also add to global object when exist

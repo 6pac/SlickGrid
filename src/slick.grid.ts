@@ -81,7 +81,9 @@ import type {
   DockingSide,
   PinnedColumns,
   PinnedRows,
+  RowKey,
   RowReference,
+  SlickDataProvider,
   StickyRows,
   RowDockingLayout,
   ElementPosition,
@@ -90,6 +92,7 @@ import {
   type BasePubSub,
   BindingEventService as BindingEventService_,
   ColAutosizeMode as ColAutosizeMode_,
+  DataProviderFactory as DataProviderFactory_,
   DockingController as DockingController_,
   GridAutosizeColsMode as GridAutosizeColsMode_,
   RowSelectionMode as RowSelectionMode_,
@@ -102,6 +105,7 @@ import {
   type SlickEditorLock,
   SlickEvent as SlickEvent_,
   SlickEventData as SlickEventData_,
+  SlickBaseDataProvider as SlickBaseDataProvider_,
   SlickRange as SlickRange_,
   Utils as Utils_,
   SelectionUtils as SelectionUtils_,
@@ -118,6 +122,8 @@ import {
 // for (iife) load Slick methods from global Slick object, or use imports for (esm)
 const BindingEventService = IIFE_ONLY ? Slick.BindingEventService : BindingEventService_;
 const ColAutosizeMode = IIFE_ONLY ? Slick.ColAutosizeMode : ColAutosizeMode_;
+const DataProviderFactory = IIFE_ONLY ? Slick.DataProviderFactory : DataProviderFactory_;
+const SlickBaseDataProvider = IIFE_ONLY ? Slick.BaseDataProvider : SlickBaseDataProvider_;
 const GridAutosizeColsMode = IIFE_ONLY ? Slick.GridAutosizeColsMode : GridAutosizeColsMode_;
 const RowSelectionMode = IIFE_ONLY ? Slick.RowSelectionMode : RowSelectionMode_;
 const ValueFilterMode = IIFE_ONLY ? Slick.ValueFilterMode : ValueFilterMode_;
@@ -552,6 +558,14 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected rowDockingLayout: RowDockingLayout = EMPTY_ROW_DOCKING_LAYOUT;
   protected dockingByRow: Map<number, DockedRow> = new Map<number, DockedRow>();
   protected dockingRowIndexByReference: Map<number | string, number | undefined> = new Map();
+  /** The provider's `keyVersion()` when the docking row references were last resolved. */
+  protected dockingKeyVersion?: number;
+  protected dataProvider!: SlickDataProvider<TData>;
+  protected _data!: CustomDataView<TData> | TData[];
+  /** Set when the provider came from `options.dataProvider`; `setData()` then reuses it. */
+  protected hasExternalDataProvider = false;
+  /** True for providers other than the built-in ones, whose cells are read through the provider instead of `item[field]`. */
+  protected providerReadsValues = false;
   /** Set when row references were invalidated; the next render re-resolves the row docking layout. */
   protected rowDockingStale = false;
   protected dockingChromeByColumn: Map<number, HTMLElement[]> = new Map<number, HTMLElement[]>();
@@ -648,7 +662,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    **/
   constructor(
     protected readonly container: HTMLElement | string,
-    protected data: CustomDataView<TData> | TData[],
+    data: CustomDataView<TData> | TData[],
     protected columns: C[],
     options: Partial<O>,
     protected readonly externalPubSub?: BasePubSub | undefined
@@ -658,6 +672,12 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     if (!this._container) {
       throw new Error(`SlickGrid requires a valid container, ${this.container} does not exist in the DOM.`);
     }
+
+    if (options?.dataProvider) {
+      this.hasExternalDataProvider = true;
+      this.useDataProvider(options.dataProvider);
+    }
+    this.data = data;
 
     this._pubSubService = externalPubSub;
     this.onActiveCellChanged = new SlickEvent<OnActiveCellChangedEventArgs>('onActiveCellChanged', externalPubSub);
@@ -787,7 +807,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     this._container.classList.add('slick-widget');
     this._container.setAttribute('role', 'grid');
     this._container.setAttribute('aria-colcount', this.columns.length.toString());
-    this._container.setAttribute('aria-rowcount', Array.isArray(this.data) ? this.data.length.toString() : '0');
+    this._container.setAttribute('aria-rowcount', String(this.getDataLength()));
 
     const containerStyles = getComputedStyle(this._container);
     if (!/relative|absolute|fixed/.test(containerStyles.position)) {
@@ -2837,9 +2857,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       let colDataTypeOf = autoSize.colDataTypeOf;
       let colDataItem: any;
       if (dl > 0 && !colDataTypeOf) {
-        const tempRow = this.getDataItem(0);
-        if (tempRow) {
-          colDataItem = tempRow[columnDef.field as keyof TData];
+        if (this.dataProvider.rowIsLoaded(0)) {
+          colDataItem = this.dataProvider.getValueByColName(0, columnDef.field as string);
 
           // check for dates in hiding
           if (isoDateRegExp.test(colDataItem)) { colDataItem = Date.parse(colDataItem); }
@@ -2957,6 +2976,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     rowInfo.endIndex = rowInfo.rowCount - 1;
     rowInfo.valueArr = null;
     rowInfo.getRowVal = (j: number) => this.getCellValue(j, columnDef.field as string);
+    rowInfo.provider = this.dataProvider;
 
     const rowSelectionMode = (isInit ? autoSize.rowSelectionModeOnInit : undefined) || autoSize.rowSelectionMode;
 
@@ -3552,6 +3572,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     this.getVisibleColumns().forEach((col, idx) => {
       this.visibleColumnsById[col.id] = idx;
     });
+    this.setDataProviderColIndexes();
     this.refreshDockingLayout();
   }
 
@@ -3650,6 +3671,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    */
   setData(newData: CustomDataView<TData> | TData[], scrollToTop?: boolean): void {
     this.data = newData;
+    if (this.hasExternalDataProvider) {
+      this.dataProvider.setSourceObject(newData);
+    }
+    this.setDataProviderColIndexes();
     this.invalidateAllRows();
     this.updateRowCount();
     if (scrollToTop) {
@@ -3659,10 +3684,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
   /** Returns the size of the databinding source. */
   getDataLength(): number {
-    if ((this.data as CustomDataView<TData>).getLength) {
-      return (this.data as CustomDataView<TData>).getLength();
-    }
-    return (this.data as TData[])?.length || 0;
+    return this.dataProvider.rowCount() || 0;
   }
 
   /**
@@ -3679,10 +3701,60 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * @param {Number} index Item row index.
    */
   getDataItem(i: number): TData {
-    if ((this.data as CustomDataView).getItem) {
-      return (this.data as CustomDataView<TData>).getItem(i) as TData;
+    return this.dataProvider.rowData(i);
+  }
+
+  /** The databinding source. Assigning it re-wraps it in a built-in provider unless the provider came from `options.dataProvider`. */
+  protected get data(): CustomDataView<TData> | TData[] {
+    return this._data;
+  }
+
+  protected set data(value: CustomDataView<TData> | TData[]) {
+    this._data = value;
+    if (!this.hasExternalDataProvider) {
+      this.useDataProvider(this.createDataProvider(value));
     }
-    return (this.data as TData[])[i] as TData;
+  }
+
+  /** Whether row `row` is loaded: the provider's `rowIsLoaded()`, or a present item for the built-in providers. */
+  protected isRowLoaded(row: number): boolean {
+    return this.providerReadsValues ? this.dataProvider.rowIsLoaded(row) : !!this.getDataItem(row);
+  }
+
+  /** The provider the grid reads and writes rows through; there always is one. */
+  getDataProvider(): SlickDataProvider<TData> {
+    return this.dataProvider;
+  }
+
+  /** Wraps a data source in a built-in provider, translating column indexes through this grid's columns. */
+  protected createDataProvider(data: CustomDataView<TData> | TData[]): SlickDataProvider<TData> {
+    return DataProviderFactory<TData>(data || [], (colIndex: number) => this.columns[colIndex]?.field as string | undefined);
+  }
+
+  protected useDataProvider(dataProvider: SlickDataProvider<TData>): void {
+    this.dataProvider = dataProvider;
+    this.providerReadsValues = !(dataProvider instanceof SlickBaseDataProvider);
+  }
+
+  /** For providers that address columns by index, resolves each column's `viewColIndex` from its field. */
+  protected setDataProviderColIndexes(): void {
+    const colIndexFromName = this.dataProvider.colIndexFromName;
+    if (typeof colIndexFromName !== 'function') {
+      return;
+    }
+    this.columns.forEach((column) => {
+      if (column?.field) {
+        column.viewColIndex = colIndexFromName.call(this.dataProvider, column.field as string);
+      }
+    });
+  }
+
+  /** A cell's value for its formatter: through the provider for external providers, otherwise from the item. */
+  protected getRenderValue(row: number, item: TData, columnDef: C): any {
+    if (this.providerReadsValues && !this._options.dataItemColumnValueExtractor) {
+      return this.dataProvider.getValueByColObject(row, columnDef);
+    }
+    return this.getDataItemValueForColumn(item, columnDef);
   }
 
   /**
@@ -3701,12 +3773,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   * @param {String} field Column field name.
   */
   getCellValue(i: number, field: string): TData[keyof TData] {
-    const item = this.getDataItem(i) as TData;
-    if (Array.isArray(this.data)) {
-      return item?.[field as keyof TData] as TData[keyof TData];
-    }
-    const dataView = this.data as CustomDataView<TData>;
-    return (dataView.getCellValue ? dataView.getCellValue(i, field) : item?.[field as keyof TData]) as TData[keyof TData];
+    return this.dataProvider.getValueByColName(i, field);
   }
 
   /** Are we using a DataView? */
@@ -3720,7 +3787,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * @returns {ItemMetadata | null}
    */
   getItemMetadaWhenExists(row: number): ItemMetadata | null {
-    return 'getItemMetadata' in this.data ? (this.data as CustomDataView<TData>).getItemMetadata(row) : null;
+    return this.dataProvider.rowMetadata(row);
   }
 
   /**
@@ -3732,7 +3799,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * @returns {Formatter} - The resolved formatter function for the specified cell.
    */
   protected getFormatter(row: number, column: C): Formatter {
-    const rowMetadata = (this.data as CustomDataView<TData>)?.getItemMetadata?.(row);
+    const rowMetadata = this.getItemMetadaWhenExists(row);
 
     // look up by id, then index
     const columnOverrides = rowMetadata?.columns && (rowMetadata.columns[column.id] || rowMetadata.columns[this.getColumnIndex(column.id)]);
@@ -3924,7 +3991,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected isCellPotentiallyEditable(row: number, cell: number): boolean {
     const dataLength = this.getDataLength();
     // is the data for this row actually loaded?
-    if (row < dataLength && !this.getDataItem(row)) {
+    if (row < dataLength && !this.isRowLoaded(row)) {
       return false;
     }
 
@@ -3935,6 +4002,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
     // does this cell have an editor?
     if (!this.columns[cell] || this.columns[cell].hidden || !this.getEditor(row, cell)) {
+      return false;
+    }
+
+    if (this._options.allowEditFn && !this._options.allowEditFn(row, cell, this as unknown as SlickGridModel, this.dataProvider)) {
       return false;
     }
 
@@ -3967,7 +4038,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
           const formatterResult = formatter(
             this.activeRow,
             this.activeCell,
-            this.getDataItemValueForColumn(d, column),
+            this.getRenderValue(this.activeRow, d, column),
             column,
             d,
             this as unknown as SlickGrid
@@ -4026,6 +4097,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         item,
         column: columnDef,
         target: 'grid',
+        provider: this.dataProvider,
       }).getReturnValue() === false
     ) {
       this.setFocus();
@@ -4140,12 +4212,12 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
               execute: () => {
                 editor.applyValue(item, serializedValue);
                 self.updateRow(row);
-                self.triggerEvent(self.onCellChange, { command: 'execute', row, cell, item, column });
+                self.triggerEvent(self.onCellChange, { command: 'execute', row, cell, item, column, provider: self.dataProvider });
               },
               undo: () => {
                 editor.applyValue(item, prevSerializedValue);
                 self.updateRow(row);
-                self.triggerEvent(self.onCellChange, { command: 'undo', row, cell, item, column });
+                self.triggerEvent(self.onCellChange, { command: 'undo', row, cell, item, column, provider: self.dataProvider });
               },
             };
 
@@ -4161,7 +4233,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
             const newItem = {};
             self.currentEditor.applyValue(newItem, self.currentEditor.serializeValue());
             self.makeActiveCellNormal(true);
-            self.triggerEvent(self.onAddNewRow, { item: newItem, column });
+            self.triggerEvent(self.onAddNewRow, { item: newItem, column, provider: self.dataProvider });
           }
 
           // check whether the lock has been re-acquired by event handlers
@@ -5478,7 +5550,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    */
   protected appendRowHtml(divArray: HTMLElement[], row: number, range: CellViewportRange, dataLength: number): void {
     const d = this.getDataItem(row);
-    const dataLoading = row < dataLength && !d;
+    const dataLoading = row < dataLength && (this.providerReadsValues ? !this.dataProvider.rowIsLoaded(row) : !d);
 
     let rowCss =
       'slick-row' +
@@ -5707,7 +5779,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
     let formatterResult: FormatterResultWithHtml | FormatterResultWithText | HTMLElement | DocumentFragment | string = '';
     if (item) {
-      const value = this.getDataItemValueForColumn(item, m);
+      const value = this.getRenderValue(row, item, m);
       formatterResult = this.getFormatter(row, m)(row, cell, value, m, item, this as unknown as SlickGrid) ?? '';
     }
     const addClasses = (formatterResult as FormatterResultObject)?.addClasses;
@@ -6001,7 +6073,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         //   return;
         // }
         const formatterResult = d
-          ? this.getFormatter(row, m)(row, cell, this.getDataItemValueForColumn(d, m), m, d, this as unknown as SlickGrid)
+          ? this.getFormatter(row, m)(row, cell, this.getRenderValue(row, d, m), m, d, this as unknown as SlickGrid)
           : '';
         this.applyFormatResultToCellNode(formatterResult, cellNode);
         this.invalidatePostProcessingResults(row);
@@ -6036,7 +6108,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
           formatterResult = this.getFormatter(row, m)(
             row,
             columnIdx,
-            this.getDataItemValueForColumn(d, m),
+            this.getRenderValue(row, d, m),
             m,
             d,
             this as unknown as SlickGrid
@@ -10343,7 +10415,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * rows it has not been told about.
    */
   protected rowMetadataIndexes(): number[] {
-    if (!('getItemMetadata' in this.data)) {
+    if (!this.providerReadsValues && !(this.data && typeof this.data === 'object' && 'getItemMetadata' in this.data)) {
       return [];
     }
     const length = this.getDataLength();
@@ -10628,48 +10700,49 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     return this.dockingRowRegionsActive && !!this._dockingHorizontalScroller;
   }
 
-  /** Returns the stable identity used to track a rendered data row. */
-  protected getRowIdentity(row: number): number | string {
-    const item = this.getDataItem(row);
-    const idProperty = this.getDataViewIdProperty();
-    if (item && typeof item === 'object') {
-      const id = (item as Record<string, unknown>)[idProperty];
-      if (typeof id === 'number' || typeof id === 'string') {
-        return id;
-      }
-    }
-    return row;
+  /** Returns the stable identity used to track a rendered data row: the provider's row key. */
+  protected getRowIdentity(row: number): RowKey {
+    return this.dataProvider.rowKey(row);
   }
 
   /** Resolves a row identity to its current data index for docking calculations. */
   protected resolveDockingRowIndex(reference: RowReference): number | undefined {
-    const isIdReference = typeof reference === 'object' && reference !== null;
-    const cacheKey = isIdReference ? `id:${reference.id}` : reference;
+    const isObjectReference = typeof reference === 'object' && reference !== null;
+    const isKeyReference = isObjectReference && 'key' in reference;
+    const cacheKey = isKeyReference ? `key:${reference.key}` : isObjectReference ? `id:${(reference as { id: RowKey }).id}` : reference;
     if (this.dockingRowIndexByReference.has(cacheKey)) {
       return this.dockingRowIndexByReference.get(cacheKey);
     }
-    if (!isIdReference && typeof reference === 'number') {
+    if (!isObjectReference && typeof reference === 'number') {
       if (Number.isInteger(reference) && reference >= 0 && reference < this.getDataLength()) {
         this.dockingRowIndexByReference.set(cacheKey, reference);
         return reference;
       }
       return undefined;
     }
-    const id = isIdReference ? reference.id : reference;
-    const getRowById = (this.data as CustomDataView<TData> & { getRowById?: (id: number | string) => number | undefined }).getRowById;
+    let row: number | undefined;
+    if (isKeyReference) {
+      row = this.dataProvider.rowIndexFromKey(reference.key);
+    } else {
+      const id = isObjectReference ? (reference as { id: RowKey }).id : reference as RowKey;
+      row = this.dataProvider.rowKeyType === 'id' ? this.dataProvider.rowIndexFromKey(id) : this.findRowIndexById(id);
+    }
+    this.dockingRowIndexByReference.set(cacheKey, row);
+    return row;
+  }
+
+  /** Id lookup for sources whose provider is index-keyed, kept as the grid did it before providers. */
+  protected findRowIndexById(id: RowKey): number | undefined {
+    const getRowById = (this.data as CustomDataView<TData> & { getRowById?: (id: number | string) => number | undefined })?.getRowById;
     const dataViewRow = getRowById?.call(this.data, id);
     if (dataViewRow !== undefined) {
-      this.dockingRowIndexByReference.set(cacheKey, dataViewRow);
       return dataViewRow;
     }
     const idProperty = this.getDataViewIdProperty();
     if (Array.isArray(this.data)) {
       const index = this.data.findIndex((item) => item && typeof item === 'object' && (item as Record<string, unknown>)[idProperty] === id);
-      const row = index >= 0 ? index : undefined;
-      this.dockingRowIndexByReference.set(cacheKey, row);
-      return row;
+      return index >= 0 ? index : undefined;
     }
-    this.dockingRowIndexByReference.set(cacheKey, undefined);
     return undefined;
   }
 
@@ -10681,13 +10754,15 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   /** Returns the active DataView id property, falling back to `id`. */
   protected getDataViewIdProperty(): string {
     const dataView = this.data as CustomDataView<TData> & { getIdPropertyName?: () => string };
-    return dataView.getIdPropertyName?.() || 'id';
+    return dataView?.getIdPropertyName?.() || 'id';
   }
 
   /** Recomputes top, center, and bottom row docking for the current scroll position. */
   protected refreshRowDockingLayout(scrollTop: number = this.scrollTop, rebuildReferences = false): boolean {
-    if (rebuildReferences) {
+    const keyVersion = this.dataProvider.keyVersion?.();
+    if (rebuildReferences || keyVersion !== this.dockingKeyVersion) {
       this.dockingRowIndexByReference.clear();
+      this.dockingKeyVersion = keyVersion;
     }
     const permanentRows: PinnedRows = {
       top: this.resolveDockingRowIndexes(this._options.pinning?.rows?.top),

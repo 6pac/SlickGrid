@@ -89,13 +89,23 @@ describe('DataProviderFactory', () => {
     expect(DataProviderFactory(dp)).toBe(dp);
   });
 
-  it('throws on an unsupported source', () => {
-    expect(() => DataProviderFactory({})).toThrow(/unsupported data source/);
+  it('treats any other object as a custom data view, and throws on a non-object', () => {
+    expect(DataProviderFactory({})).toBeInstanceOf(SlickCustomDataViewDataProvider);
     expect(() => DataProviderFactory(null)).toThrow(/unsupported data source/);
+    expect(() => DataProviderFactory(42)).toThrow(/unsupported data source/);
   });
 });
 
 describe('SlickArrayDataProvider', () => {
+  it('returns metadata from a getItemMetadata function attached to the array', () => {
+    const items: any = makeItems(5);
+    items.getItemMetadata = (row: number) => row === 1 ? { cssClasses: 'one' } : null;
+    const dp = DataProviderFactory(items, colName);
+
+    expect(dp.rowMetadata(1)).toEqual({ cssClasses: 'one' });
+    expect(dp.rowMetadata(0)).toBeNull();
+  });
+
   it('reads and writes rows and values', () => {
     const items = makeItems(5);
     const dp = DataProviderFactory(items, colName);
@@ -481,6 +491,16 @@ describe('SlickCustomDataViewDataProvider', () => {
 
     const noMetadata = DataProviderFactory({ getLength: () => 1, getItem: () => ({}) });
     expect(noMetadata.rowMetadata(0)).toBeNull();
+  });
+
+  it('falls back to length and indexing when the view has no getLength or getItem', () => {
+    const arrayLike: any = { 0: { id: 'a', title: 'A' }, length: 1 };
+    const dp = DataProviderFactory(arrayLike);
+    expect(dp.rowCount()).toBe(1);
+    expect(dp.rowData(0)).toBe(arrayLike[0]);
+    expect(dp.getValueByColName(0, 'title')).toBe('A');
+    expect(dp.rowKey(0)).toBe('a');
+    expect(DataProviderFactory({ getItemMetadata: () => null }).rowCount()).toBe(0);
   });
 
   it('edits items in place but cannot add, remove or replace rows', () => {

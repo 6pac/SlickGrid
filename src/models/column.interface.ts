@@ -197,4 +197,7 @@ export interface Column<TData = any> {
 
   /** column width request when resizing */
   widthRequest?: number;
+
+  /** Set by the grid from `dataProvider.colIndexFromName(field)` for providers that address columns by index. */
+  viewColIndex?: number;
 }

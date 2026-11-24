@@ -22,7 +22,7 @@ import type {
 } from './slick.core.js';
 import type { SlickDataView } from './slick.dataview.js';
 import type { SlickGrid } from './slick.grid.js';
-import type { DockingController } from './slick.core.js';
+import type { DataProviderFactory, DockingController, markDPFormatter, SlickBaseDataProvider, SlickDictDataProvider, SlickRowIndexMapKeys } from './slick.core.js';
 import type { SlickCompositeEditor } from './slick.compositeeditor.js';
 import type { SlickColumnMenu } from './controls/slick.columnmenu.js';
 import type { SlickColumnPicker } from './controls/slick.columnpicker.js';
@@ -96,7 +96,12 @@ declare global {
     Formatters: typeof Formatters,
     GlobalEditorLock: typeof SlickGlobalEditorLock,
     Grid: typeof SlickGrid,
+    BaseDataProvider: typeof SlickBaseDataProvider,
+    DataProviderFactory: typeof DataProviderFactory,
+    DictProvider: typeof SlickDictDataProvider,
     DockingController: typeof DockingController,
+    markDPFormatter: typeof markDPFormatter,
+    RowIndexMapKeys: typeof SlickRowIndexMapKeys,
     GridAutosizeColsMode: typeof GridAutosizeColsMode,
     Group: typeof SlickGroup,
     GroupTotals: typeof SlickGroupTotals,
