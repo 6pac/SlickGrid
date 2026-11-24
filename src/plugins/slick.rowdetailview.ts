@@ -698,7 +698,7 @@ export class SlickRowDetailView {
       sortable: false,
       alwaysRenderColumn: this._options.alwaysRenderColumn,
       cssClass: this._options.cssClass,
-      formatter: this.detailSelectionFormatter.bind(this)
+      formatter: Object.assign(this.detailSelectionFormatter.bind(this), { usesDataProvider: false })
     };
   }
 

@@ -12,7 +12,7 @@ import type {
   EditCommand,
   EditorConstructor,
   ExcelCopyBufferOption,
-  Formatter,
+  AnyFormatter,
   GridAutosizeColsModeValue,
   GridMenuOption,
   ItemMetadata,
@@ -157,7 +157,14 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
   defaultColumnWidth?: number;
 
   /** Default cell Formatter that will be used by the grid */
-  defaultFormatter?: Formatter;
+  defaultFormatter?: AnyFormatter;
+
+  /**
+   * Convention for formatters (and column `asyncPostRender`) that do not declare one with `usesDataProvider`:
+   * `'item'` (default) calls `(row, cell, value, columnDef, dataContext, grid)`,
+   * `'dp'` calls `(row, cell, value, columnDef, grid, dataProvider, hasRow)`.
+   */
+  defaultFormatterApi?: 'item' | 'dp';
 
   /** Escape hatch geared towards testing Slickgrid in JSDOM based environments to circumvent the lack of stylesheet.ownerNode and clientWidth calculations */
   devMode?: false | { ownerNodeIndex?: number; containerClientWidth?: number; };
@@ -274,7 +281,7 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
   forceSyncScrolling?: boolean;
 
   /** Formatter classes factory */
-  formatterFactory?: { getFormatter: (col: C) => Formatter; } | null;
+  formatterFactory?: { getFormatter: (col: C) => AnyFormatter; } | null;
 
   /** Unified permanent pinning for columns and rows. */
   pinning?: PinningOption;
@@ -293,6 +300,12 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
 
   /** Should we log the sanitized html? */
   logSanitizedHtml?: boolean;
+
+  /**
+   * Log (once per site, via `console.warn`) every formatter, editor or other object the grid calls through a superseded
+   * convention, with the upgrade path. Off by default; turn it on to list what a page still needs to convert.
+   */
+  logDeprecatedMethods?: boolean;
 
   /**
    * Defaults to 5000, max number of rows that we'll consider doing a partial rowspan remapping.

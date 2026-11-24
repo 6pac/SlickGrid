@@ -391,7 +391,7 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
       sortable: false,
       cssClass: this._options.cssClass,
       hideSelectAllCheckbox: this._options.hideSelectAllCheckbox,
-      formatter: this.checkboxSelectionFormatter.bind(this),
+      formatter: Object.assign(this.checkboxSelectionFormatter.bind(this), { usesDataProvider: false }),
       // exclude from all menus, defaults to true unless the option is provided differently by the user
       excludeFromColumnPicker: this._options.excludeFromColumnPicker ?? true,
       excludeFromGridMenu: this._options.excludeFromGridMenu ?? true,

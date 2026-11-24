@@ -20,6 +20,7 @@ const getEditorLockMock = {
 } as unknown as SlickEditorLock;
 
 const gridStub = {
+  callFormatter: (formatter: any, row: number, cell: number, value: any, columnDef: any, item: any) => formatter(row, cell, value, columnDef, item, gridStub),
   getCellFromEvent: vi.fn(),
   getCellNode: vi.fn(),
   getColumns: vi.fn(),

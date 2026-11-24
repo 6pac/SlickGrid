@@ -99,4 +99,7 @@ export type DataProviderFormatter<T = any> = ((
   grid: SlickGrid,
   dataProvider: SlickDataProvider<T>,
   hasRow: boolean
-) => string | HTMLElement | DocumentFragment | FormatterResultWithHtml | FormatterResultWithText) & { usesDataProvider: true; };
+) => string | HTMLElement | DocumentFragment | FormatterResultWithHtml | FormatterResultWithText) & { usesDataProvider: true; callForUnloadedRows?: boolean; };
+
+/** Column `asyncPostRender` using the DataProvider convention: the grid in place of the row's item. */
+export type DataProviderAsyncPostRender = ((domCellNode: HTMLElement, row: number, grid: SlickGrid, columnDef: Column, process?: boolean) => void) & { usesDataProvider: true; };

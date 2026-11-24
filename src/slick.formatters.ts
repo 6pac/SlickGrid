@@ -62,6 +62,9 @@ export const Formatters = {
   Checkbox: CheckboxFormatter
 };
 
+// these only read (row, cell, value), so they are correct in both conventions and are flagged DataProvider-native
+Object.values(Formatters).forEach(formatter => formatter.usesDataProvider = true);
+
 // extend Slick namespace on window object when building as iife
 /* v8 ignore next -- IIFE_ONLY is compiled as false in the unit-test build. */
 if (IIFE_ONLY && window.Slick) {

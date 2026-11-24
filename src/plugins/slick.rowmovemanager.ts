@@ -246,7 +246,7 @@ export class SlickRowMoveManager {
       resizable: false,
       selectable: false,
       width: this._options.width || 40,
-      formatter: this.moveIconFormatter.bind(this)
+      formatter: Object.assign(this.moveIconFormatter.bind(this), { usesDataProvider: false })
     };
   }
 

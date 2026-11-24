@@ -16,6 +16,9 @@ import type {
   EditorArguments,
   EditorConstructor,
   EditController,
+  AnyFormatter,
+  DataProviderAsyncPostRender,
+  DataProviderFormatter,
   Formatter,
   FormatterResultObject,
   FormatterOverrideCallback,
@@ -106,6 +109,7 @@ import {
   SlickEvent as SlickEvent_,
   SlickEventData as SlickEventData_,
   SlickBaseDataProvider as SlickBaseDataProvider_,
+  markDPFormatter as markDPFormatter_,
   SlickRange as SlickRange_,
   Utils as Utils_,
   SelectionUtils as SelectionUtils_,
@@ -124,6 +128,9 @@ const BindingEventService = IIFE_ONLY ? Slick.BindingEventService : BindingEvent
 const ColAutosizeMode = IIFE_ONLY ? Slick.ColAutosizeMode : ColAutosizeMode_;
 const DataProviderFactory = IIFE_ONLY ? Slick.DataProviderFactory : DataProviderFactory_;
 const SlickBaseDataProvider = IIFE_ONLY ? Slick.BaseDataProvider : SlickBaseDataProvider_;
+const markDPFormatter = IIFE_ONLY ? Slick.markDPFormatter : markDPFormatter_;
+
+const DEPRECATION_DOCS = 'docs/grid-functionality/data-provider.md#migrating-item-convention-code';
 const GridAutosizeColsMode = IIFE_ONLY ? Slick.GridAutosizeColsMode : GridAutosizeColsMode_;
 const RowSelectionMode = IIFE_ONLY ? Slick.RowSelectionMode : RowSelectionMode_;
 const ValueFilterMode = IIFE_ONLY ? Slick.ValueFilterMode : ValueFilterMode_;
@@ -384,7 +391,9 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     numberedMultiColumnSort: false,
     tristateMultiColumnSort: false,
     sortColNumberInSeparateSpan: false,
-    defaultFormatter: this.defaultFormatter,
+    defaultFormatter: markDPFormatter(this.defaultFormatter),
+    defaultFormatterApi: 'item',
+    logDeprecatedMethods: false,
     forceSyncScrolling: false,
     addNewRowCssClass: 'new-row',
     preserveCopiedSelectionOnPaste: false,
@@ -566,6 +575,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected hasExternalDataProvider = false;
   /** True for providers other than the built-in ones, whose cells are read through the provider instead of `item[field]`. */
   protected providerReadsValues = false;
+  protected deprecationsLogged = new Map<unknown, Set<string>>();
   /** Set when row references were invalidated; the next render re-resolves the row docking layout. */
   protected rowDockingStale = false;
   protected dockingChromeByColumn: Map<number, HTMLElement[]> = new Map<number, HTMLElement[]>();
@@ -3107,10 +3117,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         row = (rowInfo.rowIndexArr ? rowInfo.rowIndexArr[i] : i);
         if (columnDef.formatterOverride) {
           // use formatterOverride as first preference
-          formatterResult = (columnDef.formatterOverride as FormatterOverrideCallback)(row, rowInfo.colIndex, val, columnDef, this.getDataItem(row), this as unknown as SlickGridModel);
+          formatterResult = this.callFormatter(columnDef.formatterOverride as FormatterOverrideCallback, row, rowInfo.colIndex, val, columnDef, this.getDataItem(row));
         } else if (columnDef.formatter) {
           // otherwise, use formatter
-          formatterResult = columnDef.formatter(row, rowInfo.colIndex, val, columnDef, this.getDataItem(row), this as unknown as SlickGridModel);
+          formatterResult = this.callFormatter(columnDef.formatter, row, rowInfo.colIndex, val, columnDef, this.getDataItem(row));
         } else {
           // otherwise, use plain text
           formatterResult = '' + val;
@@ -3134,10 +3144,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       row = (rowInfo.rowIndexArr ? rowInfo.rowIndexArr[i] : i);
       if (columnDef.formatterOverride) {
         // use formatterOverride as first preference
-        formatterResult = (columnDef.formatterOverride as FormatterOverrideCallback)(row, rowInfo.colIndex, val, columnDef, this.getDataItem(row), this as unknown as SlickGridModel);
+        formatterResult = this.callFormatter(columnDef.formatterOverride as FormatterOverrideCallback, row, rowInfo.colIndex, val, columnDef, this.getDataItem(row));
       } else if (columnDef.formatter) {
         // otherwise, use formatter
-        formatterResult = columnDef.formatter(row, rowInfo.colIndex, val, columnDef, this.getDataItem(row), this as unknown as SlickGridModel);
+        formatterResult = this.callFormatter(columnDef.formatter, row, rowInfo.colIndex, val, columnDef, this.getDataItem(row));
       } else {
         // otherwise, use plain text
         formatterResult = '' + val;
@@ -3798,7 +3808,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * @param {C} column - The column definition containing formatting options.
    * @returns {Formatter} - The resolved formatter function for the specified cell.
    */
-  protected getFormatter(row: number, column: C): Formatter {
+  protected getFormatter(row: number, column: C): AnyFormatter {
     const rowMetadata = this.getItemMetadaWhenExists(row);
 
     // look up by id, then index
@@ -3808,7 +3818,107 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       rowMetadata?.formatter ||
       column.formatter ||
       this._options.formatterFactory?.getFormatter(column) ||
-      this._options.defaultFormatter) as Formatter;
+      this._options.defaultFormatter) as AnyFormatter;
+  }
+
+  /** Whether a row has data to format: `rowIsLoaded()` for external providers, otherwise whether its item exists. */
+  protected hasRowData(row: number, item: TData | undefined): boolean {
+    return this.providerReadsValues ? this.dataProvider.rowIsLoaded(row) : !!item;
+  }
+
+  /**
+   * Calls a formatter in its own convention: `(row, cell, value, columnDef, grid, dataProvider, hasRow)` when it is flagged
+   * `usesDataProvider: true` (or unflagged with `defaultFormatterApi: 'dp'`), otherwise `(row, cell, value, columnDef, dataContext, grid)`.
+   */
+  callFormatter(
+    formatter: AnyFormatter | FormatterOverrideCallback,
+    row: number,
+    cell: number,
+    value: any,
+    columnDef: C,
+    dataContext?: TData,
+    hasRow = true
+  ): ReturnType<Formatter> {
+    if (this.usesDataProviderConvention(formatter, columnDef, 'formatter')) {
+      return (formatter as DataProviderFormatter)(row, cell, value, columnDef, this as unknown as SlickGrid, this.dataProvider, hasRow);
+    }
+    return (formatter as Formatter)(row, cell, value, columnDef, dataContext as TData, this as unknown as SlickGrid);
+  }
+
+  /** Formats a rendered cell, or returns undefined when the row has no data and the formatter does not ask to be called for unloaded rows. */
+  protected formatCell(row: number, cell: number, columnDef: C, item: TData | undefined): ReturnType<Formatter> | undefined {
+    const hasRow = this.hasRowData(row, item);
+    if (!hasRow && !columnDef) {
+      return undefined;
+    }
+    const formatter = this.getFormatter(row, columnDef);
+    if (!hasRow && !formatter.callForUnloadedRows) {
+      return undefined;
+    }
+    const value = hasRow ? this.getRenderValue(row, item as TData, columnDef) : undefined;
+    return this.callFormatter(formatter, row, cell, value, columnDef, item, hasRow);
+  }
+
+  /** Whether a formatter or `asyncPostRender` callback is called in the DataProvider convention; logs an unflagged one when `logDeprecatedMethods` is on. */
+  protected usesDataProviderConvention(fn: { usesDataProvider?: boolean; name?: string; }, columnDef: C, kind: 'formatter' | 'asyncPostRender'): boolean {
+    const flag = fn.usesDataProvider;
+    if (typeof flag === 'boolean') {
+      return flag;
+    }
+    const usesDP = this._options.defaultFormatterApi === 'dp';
+    if (this._options.logDeprecatedMethods) {
+      this.logDeprecated(fn, String(columnDef?.id), () => this.conventionDeprecationMessage(fn, columnDef, kind, usesDP));
+    }
+    return usesDP;
+  }
+
+  protected conventionDeprecationMessage(fn: { name?: string; }, columnDef: C, kind: 'formatter' | 'asyncPostRender', usesDP: boolean): string {
+    const name = (fn.name || '').replace(/^bound /, '') || '<anonymous>';
+    const where = `column '${columnDef?.id}'${columnDef?.field ? ` (field '${columnDef.field}')` : ''}`;
+    const isFormatter = kind === 'formatter';
+    const dpSignature = isFormatter
+      ? '(row, cell, value, columnDef, grid, dataProvider, hasRow)'
+      : '(cellNode, row, grid, columnDef, process)';
+    const itemSignature = isFormatter
+      ? '(row, cell, value, columnDef, dataContext, grid)'
+      : '(cellNode, row, dataContext, columnDef, process)';
+    const flagFix = isFormatter ? `Slick.markDPFormatter(${name === '<anonymous>' ? 'fn' : name})` : `${name === '<anonymous>' ? 'fn' : name}.usesDataProvider = true`;
+    const lines = usesDP
+      ? [
+        `${kind} ${name} for ${where} has no usesDataProvider flag; it is called in the DataProvider convention ${dpSignature} only because the grid sets defaultFormatterApi: 'dp'.`,
+        `Fix: declare the convention on the function itself with ${flagFix}, so it no longer depends on the page-level default.`,
+      ]
+      : [
+        `${kind} ${name} for ${where} is called in the item convention ${itemSignature}.`,
+        `Latest contract: ${dpSignature}, with values read through dataProvider (e.g. dataProvider.getValueByColObject(row, columnDef), dataProvider.rowData(row)) instead of dataContext.`,
+        `Fix: rewrite it to the new signature and flag it with ${flagFix}.`,
+        isFormatter
+          ? 'Before: (row, cell, value, columnDef, dataContext, grid) => dataContext.name\n  After: Slick.markDPFormatter((row, cell, value, columnDef, grid, dataProvider, hasRow) => dataProvider.getValueByColName(row, \'name\'))'
+          : 'Before: (node, row, dataContext, columnDef, process) => { ... dataContext.name ... }\n  After: fn = (node, row, grid, columnDef, process) => { ... grid.getDataProvider().getValueByColName(row, \'name\') ... }; fn.usesDataProvider = true',
+        'If the function must stay in the item convention, set usesDataProvider = false on it to declare that and silence this message.',
+      ];
+    lines.push(`See ${DEPRECATION_DOCS}`);
+    return lines.join('\n  ');
+  }
+
+  /**
+   * Logs a deprecation once per `site` and `subKey` (e.g. a formatter function and a column id) with `console.warn`,
+   * only when the `logDeprecatedMethods` grid option is on. The message may be a function so it is only built when logged.
+   */
+  logDeprecated(site: unknown, subKey: string, message: string | (() => string)): void {
+    if (!this._options.logDeprecatedMethods) {
+      return;
+    }
+    let keys = this.deprecationsLogged.get(site);
+    if (!keys) {
+      keys = new Set<string>();
+      this.deprecationsLogged.set(site, keys);
+    }
+    if (keys.has(subKey)) {
+      return;
+    }
+    keys.add(subKey);
+    console.warn(`[SlickGrid deprecation] ${typeof message === 'function' ? message() : message}`);
   }
 
   /**
@@ -4032,17 +4142,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       if (this.activeCellNode) {
         const d = this.getDataItem(this.activeRow);
         this.activeCellNode.classList.remove('editable', 'invalid');
-        if (d) {
-          const column = this.columns[this.activeCell];
-          const formatter = this.getFormatter(this.activeRow, column);
-          const formatterResult = formatter(
-            this.activeRow,
-            this.activeCell,
-            this.getRenderValue(this.activeRow, d, column),
-            column,
-            d,
-            this as unknown as SlickGrid
-          );
+        const formatterResult = this.formatCell(this.activeRow, this.activeCell, this.columns[this.activeCell], d);
+        if (formatterResult !== undefined) {
           this.applyFormatResultToCellNode(formatterResult, this.activeCellNode);
           this.invalidatePostProcessingResults(this.activeRow);
         }
@@ -5778,10 +5879,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     }
 
     let formatterResult: FormatterResultWithHtml | FormatterResultWithText | HTMLElement | DocumentFragment | string = '';
-    if (item) {
-      const value = this.getRenderValue(row, item, m);
-      formatterResult = this.getFormatter(row, m)(row, cell, value, m, item, this as unknown as SlickGrid) ?? '';
-    }
+    const cellFormatted = this.formatCell(row, cell, m, item);
+    formatterResult = cellFormatted ?? '';
     const addClasses = (formatterResult as FormatterResultObject)?.addClasses;
     const toolTipText = (formatterResult as FormatterResultObject)?.toolTip ? `${(formatterResult as FormatterResultObject).toolTip}` : '';
     const cellDiv = Utils.createDomElement('div', {
@@ -5825,11 +5924,13 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     }
 
     // if there is a corresponding row (if not, this is the Add New row or this data hasn't been loaded yet)
-    if (item) {
+    if (item || cellFormatted !== undefined) {
       const cellResult = isPrimitiveOrHTML(formatterResult)
         ? formatterResult
         : (formatterResult as FormatterResultWithHtml).html || (formatterResult as FormatterResultWithText).text;
       this.applyHtmlCode(cellDiv, cellResult as string | HTMLElement);
+    }
+    if (item) {
 
       // add drag-to-replace handle
       const selectionType = this.getSelectionModel()?.getOptions()?.selectionType;
@@ -6072,9 +6173,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         //   this.updateCell(spans[0], spans[1]);
         //   return;
         // }
-        const formatterResult = d
-          ? this.getFormatter(row, m)(row, cell, this.getRenderValue(row, d, m), m, d, this as unknown as SlickGrid)
-          : '';
+        const formatterResult = this.formatCell(row, cell, m, d) ?? '';
         this.applyFormatResultToCellNode(formatterResult, cellNode);
         this.invalidatePostProcessingResults(row);
       }
@@ -6104,15 +6203,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
         if (this.currentEditor && row === this.activeRow && columnIdx === this.activeCell) {
           this.currentEditor.loadValue(d);
-        } else if (d) {
-          formatterResult = this.getFormatter(row, m)(
-            row,
-            columnIdx,
-            this.getRenderValue(row, d, m),
-            m,
-            d,
-            this as unknown as SlickGrid
-          );
+        } else if ((formatterResult = this.formatCell(row, columnIdx, m, d)) !== undefined) {
           this.applyFormatResultToCellNode(formatterResult, node as HTMLDivElement);
         } else {
           Utils.emptyElement(node);
@@ -7922,7 +8013,11 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
           if (m.asyncPostRender && processedStatus !== 'R') {
             const node = cacheEntry.cellNodesByColumnIdx[columnIdx];
             if (node) {
-              m.asyncPostRender(node, row, this.getDataItem(row), m, processedStatus === 'C');
+              if (this.usesDataProviderConvention(m.asyncPostRender, m, 'asyncPostRender')) {
+                (m.asyncPostRender as DataProviderAsyncPostRender)(node, row, this as unknown as SlickGrid, m, processedStatus === 'C');
+              } else {
+                (m.asyncPostRender as Exclude<C['asyncPostRender'], DataProviderAsyncPostRender | undefined>)(node, row, this.getDataItem(row), m, processedStatus === 'C');
+              }
             }
             this.postProcessedRows[row][columnIdx] = 'R';
           }

@@ -1,4 +1,4 @@
-import type { Column, Editor, Formatter, GroupTotalsFormatter } from './index.js';
+import type { AnyFormatter, Column, Editor, GroupTotalsFormatter } from './index.js';
 
 export type ColumnMetadata = Pick<Column, 'colspan' | 'rowspan' | 'cssClass' | 'editor' | 'focusable' | 'formatter' | 'selectable'>;
 
@@ -28,7 +28,7 @@ export interface ItemMetadata {
   height?: number;
 
   /** A custom group formatter. */
-  formatter?: GroupTotalsFormatter | Formatter;
+  formatter?: GroupTotalsFormatter | AnyFormatter;
 
   /** Whether or not a row or any cells in it can be selected. */
   selectable?: boolean;
