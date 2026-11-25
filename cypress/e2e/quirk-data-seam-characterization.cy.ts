@@ -7,7 +7,9 @@
  * - data accessors: getData, getDataLength, getDataItem (identity), getCellValue
  * - render: formatter arguments (row, cell, value, columnDef, dataContext, grid) and output
  * - metadata: per-row cssClasses, per-column formatter override, per-row height
- * - edit: editor loadValue(item)/applyValue(item, state), onCellChange payload (plus `provider` since Phase 2), item mutation
+ * - edit: editor loadValue(item)/applyValue(item, state), onCellChange payload (plus `provider` since Phase 2, and
+ *   `serializedValue`/`prevSerializedValue` since Phase 4), item mutation; the tracing editor declares the item convention
+ *   (`usesDataProvider = false`), since the built-in editors it extends use the DataProvider convention since Phase 4
  * - add-new-row: applyValue on a fresh {} item, onAddNewRow payload
  * - row identity: getRowIdentity and docking row-reference resolution (id vs index fallback)
  * - aria-rowcount after render
@@ -86,6 +88,7 @@ const harnessHtml = `<!doctype html>
     var log = { formatterCalls: [], loadValueArgs: [], applyValueArgs: [], cellChange: [], addNewRow: [] };
 
     class TracingEditor extends Slick.Editors.Text {
+      static usesDataProvider = false;
       loadValue(item) { log.loadValueArgs.push({ argCount: arguments.length, item: item }); return super.loadValue.apply(this, arguments); }
       applyValue(item, state) { log.applyValueArgs.push({ argCount: arguments.length, item: item, state: state }); return super.applyValue.apply(this, arguments); }
     }
@@ -189,7 +192,7 @@ const harnessHtml = `<!doctype html>
       check(p + 'edited cell re-rendered', cellText(ctx, 1, 0) === 'fmt:Edited 1', cellText(ctx, 1, 0));
       var cc = ctx.log.cellChange[0];
       check(p + 'onCellChange row/cell/item/column/grid', !!cc && cc.row === 1 && cc.cell === 0 && cc.item === ctx.items[1] && cc.column.id === 'title' && cc.grid === g);
-      check(p + 'onCellChange payload keys', !!cc && Object.keys(cc).sort().join(',') === 'cell,column,command,grid,item,provider,row' && cc.provider === g.getDataProvider(), cc && Object.keys(cc).sort().join(','));
+      check(p + 'onCellChange payload keys', !!cc && Object.keys(cc).sort().join(',') === 'cell,column,command,grid,item,prevSerializedValue,provider,row,serializedValue' && cc.provider === g.getDataProvider(), cc && Object.keys(cc).sort().join(','));
 
       // add-new-row
       ctx.log.applyValueArgs.length = 0;

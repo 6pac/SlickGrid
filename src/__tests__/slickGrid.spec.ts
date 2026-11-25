@@ -3466,7 +3466,7 @@ describe('SlickGrid core file', () => {
         grid.setActiveCell(1, 1);
         grid.editActiveCell(InputEditor as any, true);
         const editor = grid.getCellEditor();
-        vi.spyOn(grid, 'getDataLength').mockReturnValueOnce(0); // trick grid to think it's a new item
+        vi.spyOn(grid, 'getDataLength').mockReturnValueOnce(0).mockReturnValueOnce(0); // trick grid to think it's a new item (read before and after onAutoAddNewRow)
         const onAddNewRowSpy = vi.spyOn(grid.onAddNewRow, 'notify');
         vi.spyOn(editor!, 'serializeValue').mockReturnValue(newValue);
         vi.spyOn(editor!, 'isValueChanged').mockReturnValue(true);
@@ -3500,7 +3500,7 @@ describe('SlickGrid core file', () => {
         grid.setActiveCell(1, 1);
         grid.editActiveCell(InputEditor as any, true);
         const editor = grid.getCellEditor();
-        vi.spyOn(grid, 'getDataLength').mockReturnValueOnce(0); // trick grid to think it's a new item
+        vi.spyOn(grid, 'getDataLength').mockReturnValueOnce(0).mockReturnValueOnce(0); // trick grid to think it's a new item (read before and after onAutoAddNewRow)
         const onAddNewRowSpy = vi.spyOn(grid.onAddNewRow, 'notify');
         vi.spyOn(editor!, 'serializeValue').mockReturnValue(newValue);
         vi.spyOn(editor!, 'isValueChanged').mockReturnValue(true);
@@ -7132,7 +7132,7 @@ describe('SlickGrid core file', () => {
 
           grid.updateCell(0, 1);
 
-          expect(editorSpy).toHaveBeenCalledWith({ id: 0, name: 'Avery', age: 44 });
+          expect(editorSpy).toHaveBeenCalledWith(); // TextEditor uses the DataProvider convention
         });
 
         it('should call navigateDown() when calling save() on default editor', () => {
@@ -7237,7 +7237,7 @@ describe('SlickGrid core file', () => {
 
           grid.updateRow(0);
 
-          expect(editorSpy).toHaveBeenCalledWith({ id: 0, name: 'Avery', age: 44 });
+          expect(editorSpy).toHaveBeenCalledWith(); // TextEditor uses the DataProvider convention
         });
       });
     });

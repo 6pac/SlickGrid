@@ -33,6 +33,8 @@ import type {
   OnActivateChangedOptionsEventArgs,
   OnActiveCellChangedEventArgs,
   OnAddNewRowEventArgs,
+  OnAfterAutoAddNewRowEventArgs,
+  OnAutoAddNewRowEventArgs,
   OnAfterSetColumnsEventArgs,
   OnAutosizeColumnsEventArgs,
   OnColumnsEventArgs,
@@ -109,6 +111,7 @@ import {
   SlickEvent as SlickEvent_,
   SlickEventData as SlickEventData_,
   SlickBaseDataProvider as SlickBaseDataProvider_,
+  SlickDictDataProvider as SlickDictDataProvider_,
   markDPFormatter as markDPFormatter_,
   SlickRange as SlickRange_,
   Utils as Utils_,
@@ -128,6 +131,7 @@ const BindingEventService = IIFE_ONLY ? Slick.BindingEventService : BindingEvent
 const ColAutosizeMode = IIFE_ONLY ? Slick.ColAutosizeMode : ColAutosizeMode_;
 const DataProviderFactory = IIFE_ONLY ? Slick.DataProviderFactory : DataProviderFactory_;
 const SlickBaseDataProvider = IIFE_ONLY ? Slick.BaseDataProvider : SlickBaseDataProvider_;
+const SlickDictDataProvider = IIFE_ONLY ? Slick.DictProvider : SlickDictDataProvider_;
 const markDPFormatter = IIFE_ONLY ? Slick.markDPFormatter : markDPFormatter_;
 
 const DEPRECATION_DOCS = 'docs/grid-functionality/data-provider.md#migrating-item-convention-code';
@@ -237,6 +241,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   onActiveCellPositionChanged: SlickEvent_<{ grid: SlickGrid }>;
   onActivateChangedOptions: SlickEvent_<OnActivateChangedOptionsEventArgs>;
   onAddNewRow: SlickEvent_<OnAddNewRowEventArgs>;
+  onAutoAddNewRow: SlickEvent_<OnAutoAddNewRowEventArgs>;
+  onAfterAutoAddNewRow: SlickEvent_<OnAfterAutoAddNewRowEventArgs>;
   onAfterSetColumns: SlickEvent_<OnAfterSetColumnsEventArgs>;
   onAutosizeColumns: SlickEvent_<OnAutosizeColumnsEventArgs>;
   onBeforeCellEditorDestroy: SlickEvent_<OnBeforeCellEditorDestroyEventArgs>;
@@ -393,6 +399,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     sortColNumberInSeparateSpan: false,
     defaultFormatter: markDPFormatter(this.defaultFormatter),
     defaultFormatterApi: 'item',
+    defaultEditorApi: 'item',
     logDeprecatedMethods: false,
     forceSyncScrolling: false,
     addNewRowCssClass: 'new-row',
@@ -529,6 +536,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected activeCellNode: HTMLDivElement | null = null;
   protected currentEditor: Editor | null = null;
   protected serializedEditorValue: any;
+  protected currentEditorArgs: EditorArguments | null = null;
+  protected currentEditorUsesDP = false;
   protected editController?: EditController;
   protected _prevDataLength = 0;
   protected _prevInvalidatedRowsCount = 0;
@@ -693,6 +702,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     this.onActiveCellChanged = new SlickEvent<OnActiveCellChangedEventArgs>('onActiveCellChanged', externalPubSub);
     this.onActiveCellPositionChanged = new SlickEvent<{ grid: SlickGrid }>('onActiveCellPositionChanged', externalPubSub);
     this.onAddNewRow = new SlickEvent<OnAddNewRowEventArgs>('onAddNewRow', externalPubSub);
+    this.onAutoAddNewRow = new SlickEvent<OnAutoAddNewRowEventArgs>('onAutoAddNewRow', externalPubSub);
+    this.onAfterAutoAddNewRow = new SlickEvent<OnAfterAutoAddNewRowEventArgs>('onAfterAutoAddNewRow', externalPubSub);
     this.onAfterSetColumns = new SlickEvent<OnAfterSetColumnsEventArgs>('onAfterSetColumns', externalPubSub);
     this.onAutosizeColumns = new SlickEvent<OnAutosizeColumnsEventArgs>('onAutosizeColumns', externalPubSub);
     this.onBeforeCellEditorDestroy = new SlickEvent<OnBeforeCellEditorDestroyEventArgs>('onBeforeCellEditorDestroy', externalPubSub);
@@ -3922,6 +3933,65 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   }
 
   /**
+   * Whether an editor is called in the DataProvider convention (`loadValue()` / `applyValue(state)`): its static
+   * `usesDataProvider` flag when it has one, otherwise the `defaultEditorApi` option; an unflagged editor is logged
+   * when `logDeprecatedMethods` is on. The composite editor calls it for each of its editors.
+   */
+  editorUsesDataProvider(editor: Editor | EditorConstructor | null | undefined, columnDef?: C): boolean {
+    const flag = (editor as EditorConstructor | undefined)?.usesDataProvider;
+    if (typeof flag === 'boolean') {
+      return flag;
+    }
+    const usesDP = this._options.defaultEditorApi === 'dp';
+    if (editor && this._options.logDeprecatedMethods) {
+      this.logDeprecated(editor, String(columnDef?.id), () => this.editorDeprecationMessage(editor, columnDef, usesDP));
+    }
+    return usesDP;
+  }
+
+  /** Loads the active editor's value in its convention: `loadValue()` for the DataProvider convention, otherwise `loadValue(item)`. */
+  protected loadEditorValue(item: TData | undefined): void {
+    if (this.currentEditorUsesDP) {
+      this.currentEditor!.loadValue();
+    } else {
+      this.currentEditor!.loadValue(item);
+    }
+  }
+
+  /** Applies an editor's serialized value in its convention: `applyValue(state)` for the DataProvider convention, otherwise `applyValue(item, state)`. */
+  protected applyEditorValue(editor: Editor, usesDP: boolean, item: TData | undefined, state: any): void {
+    if (usesDP) {
+      editor.applyValue(state);
+    } else {
+      editor.applyValue(item, state);
+    }
+  }
+
+  protected editorDeprecationMessage(editor: Editor | EditorConstructor, columnDef: C | undefined, usesDP: boolean): string {
+    const name = ((editor as { name?: string; }).name || '').replace(/^bound /, '') || '<anonymous>';
+    const ref = name === '<anonymous>' ? 'MyEditor' : name;
+    const where = `column '${columnDef?.id}'${columnDef?.field ? ` (field '${columnDef.field}')` : ''}`;
+    const dpContract = 'loadValue() / applyValue(state), reading and writing args.dataProvider at args.rowIndex';
+    const lines = usesDP
+      ? [
+        `editor ${name} for ${where} has no static usesDataProvider flag; it is called in the DataProvider convention ${dpContract} only because the grid sets defaultEditorApi: 'dp'.`,
+        `Fix: declare the convention on the editor itself with static usesDataProvider = true (or ${ref}.usesDataProvider = true), so it no longer depends on the page-level default.`,
+      ]
+      : [
+        `editor ${name} for ${where} is called in the item convention loadValue(item) / applyValue(item, state).`,
+        `Latest contract: ${dpContract}; loadValue() is also called for a row that is not loaded (such as the add-new row), where args.dataProvider.rowIsLoaded(args.rowIndex) is false.`,
+        `Fix: rewrite both methods to the new signatures and add static usesDataProvider = true (or ${ref}.usesDataProvider = true).`,
+        'Before: loadValue(item) { this.value = item[this.args.column.field]; }  applyValue(item, state) { item[this.args.column.field] = state; }\n'
+        + '  After: static usesDataProvider = true;\n'
+        + '    loadValue() { const dp = this.args.dataProvider; if (dp.rowIsLoaded(this.args.rowIndex)) { this.value = dp.getValueByColName(this.args.rowIndex, this.args.column.field); } }\n'
+        + '    applyValue(state) { this.args.dataProvider.setValueByColName(this.args.rowIndex, this.args.column.field, state); }',
+        'If the editor must stay in the item convention, set static usesDataProvider = false on it to declare that and silence this message.',
+      ];
+    lines.push(`See ${DEPRECATION_DOCS}`);
+    return lines.join('\n  ');
+  }
+
+  /**
    * Retrieves the editor (or editor constructor) for the specified cell by first checking for an override
    * in row metadata and then falling back to the column’s editor or an editor from the editorFactory.
    *
@@ -4138,6 +4208,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       this.triggerEvent(this.onBeforeCellEditorDestroy, { editor: this.currentEditor });
       this.currentEditor.destroy();
       this.currentEditor = null;
+      this.currentEditorArgs = null;
 
       if (this.activeCellNode) {
         const d = this.getDataItem(this.activeRow);
@@ -4230,15 +4301,19 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         column: columnDef,
         columnMetaData,
         item: item || {},
+        rowIndex: this.activeRow,
+        dataProvider: this.dataProvider,
         event: e as Event,
         commitChanges: this.commitEditAndSetFocus.bind(this),
         cancelChanges: this.cancelEditAndSetFocus.bind(this),
       };
+      this.currentEditorUsesDP = this.editorUsesDataProvider(useEditor, columnDef);
+      this.currentEditorArgs = editorArgs;
       this.currentEditor = new useEditor(editorArgs);
 
-      if (item && this.currentEditor) {
-        this.currentEditor.loadValue(item);
-        if (preClickModeOn && typeof this.currentEditor?.preClick === 'function') {
+      if (this.currentEditor && (item || this.currentEditorUsesDP)) {
+        this.loadEditorValue(item);
+        if (preClickModeOn && typeof this.currentEditor?.preClick === 'function' && this.hasRowData(this.activeRow, item)) {
           this.currentEditor.preClick();
         }
       }
@@ -4302,8 +4377,15 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
           const serializedValue = self.currentEditor.serializeValue();
           const prevSerializedValue = self.serializedEditorValue;
 
+          const isNewRow = self.activeRow >= self.getDataLength();
+          if (isNewRow) {
+            self.triggerEvent(self.onAutoAddNewRow, { column, provider: self.dataProvider });
+          }
+
           if (self.activeRow < self.getDataLength()) {
-            // editing existing item found
+            // editing existing item found (or the add-new row, once an onAutoAddNewRow handler added it)
+            const rowItem = isNewRow ? self.getDataItem(row) : item;
+            const usesDP = self.currentEditorUsesDP;
             const editCommand = {
               row,
               cell,
@@ -4311,30 +4393,38 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
               serializedValue,
               prevSerializedValue,
               execute: () => {
-                editor.applyValue(item, serializedValue);
+                self.applyEditorValue(editor, usesDP, rowItem, serializedValue);
                 self.updateRow(row);
-                self.triggerEvent(self.onCellChange, { command: 'execute', row, cell, item, column, provider: self.dataProvider });
+                self.triggerEvent(self.onCellChange, { command: 'execute', row, cell, item: rowItem, column, serializedValue, prevSerializedValue, provider: self.dataProvider });
               },
               undo: () => {
-                editor.applyValue(item, prevSerializedValue);
+                self.applyEditorValue(editor, usesDP, rowItem, prevSerializedValue);
                 self.updateRow(row);
-                self.triggerEvent(self.onCellChange, { command: 'undo', row, cell, item, column, provider: self.dataProvider });
+                self.triggerEvent(self.onCellChange, { command: 'undo', row, cell, item: rowItem, column, serializedValue: prevSerializedValue, prevSerializedValue: serializedValue, provider: self.dataProvider });
               },
             };
 
             if (self._options.editCommandHandler) {
               self.makeActiveCellNormal(true);
-              self._options.editCommandHandler(item, column, editCommand);
+              self._options.editCommandHandler(rowItem, column, editCommand);
             } else {
               editCommand.execute();
               self.makeActiveCellNormal(true);
             }
+
+            if (isNewRow) {
+              self.triggerEvent(self.onAfterAutoAddNewRow, { column, provider: self.dataProvider, item: self.getDataItem(row), row });
+            }
           } else {
             // editing new item to add to dataset
-            const newItem = {};
-            self.currentEditor.applyValue(newItem, self.currentEditor.serializeValue());
+            const newItem = self.dataProvider.newRow();
+            if (self.currentEditorUsesDP && self.currentEditorArgs) {
+              self.currentEditorArgs.dataProvider = new SlickDictDataProvider(newItem, undefined, { dictRow: row });
+            }
+            self.applyEditorValue(editor, self.currentEditorUsesDP, newItem, serializedValue);
             self.makeActiveCellNormal(true);
             self.triggerEvent(self.onAddNewRow, { item: newItem, column, provider: self.dataProvider });
+            self.triggerEvent(self.onAfterAutoAddNewRow, { column, provider: self.dataProvider, item: newItem });
           }
 
           // check whether the lock has been re-acquired by event handlers
@@ -6165,7 +6255,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       const m = this.columns[cell];
       const d = this.getDataItem(row);
       if (this.currentEditor && this.activeRow === row && this.activeCell === cell) {
-        this.currentEditor.loadValue(d);
+        this.loadEditorValue(d);
       } else {
         // if the cell has other coordinates because of row/cell span, update that cell (which will invalidate this cellNode)
         // const spans = this.getSpans(row, cell);
@@ -6202,7 +6292,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         const node = cacheEntry.cellNodesByColumnIdx[columnIdx];
 
         if (this.currentEditor && row === this.activeRow && columnIdx === this.activeCell) {
-          this.currentEditor.loadValue(d);
+          this.loadEditorValue(d);
         } else if ((formatterResult = this.formatCell(row, columnIdx, m, d)) !== undefined) {
           this.applyFormatResultToCellNode(formatterResult, node as HTMLDivElement);
         } else {

@@ -1,4 +1,4 @@
-import type { Column, Editor, EditorArguments, EditorValidationResult, ElementPosition, GridOption, OnCompositeEditorChangeEventArgs } from './models/index.js';
+import type { Column, Editor, EditorArguments, EditorValidationResult, ElementPosition, GridOption, OnCompositeEditorChangeEventArgs, SlickDataProvider } from './models/index.js';
 import { keyCode as keyCode_, Utils as Utils_ } from './slick.core.js';
 
 // for (iife) load Slick methods from global Slick object, or use imports for (esm)
@@ -22,6 +22,33 @@ function getEditorAriaLabel(args: { column: Column; grid: Pick<EditorArguments['
   return title?.trim() || String(args.column.id);
 }
 
+/** The editor arguments the value helpers read. */
+type EditorValueArgs = { column: Column; rowIndex?: number; dataProvider?: SlickDataProvider; grid: { getDataProvider(): SlickDataProvider; }; };
+
+/**
+ * Value for an editor's `loadValue()`: from `item` in the item convention (`loadValue(item)`), otherwise read through
+ * `args.dataProvider` at `args.rowIndex` (DataProvider convention, `loadValue()`); undefined when that row is not loaded,
+ * such as the add-new row, so the editor keeps its empty state.
+ */
+function readEditorValue(args: EditorValueArgs, item: any): { value: any; } | undefined {
+  if (item !== undefined) {
+    return { value: item[args.column.field] };
+  }
+  const dataProvider = args.dataProvider ?? args.grid.getDataProvider();
+  const row = args.rowIndex ?? 0;
+  return dataProvider.rowIsLoaded(row) ? { value: dataProvider.getValueByColName(row, args.column.field) } : undefined;
+}
+
+/** Writes an editor's `applyValue()`: `applyValue(item, state)` sets the item's field, `applyValue(state)` writes through `args.dataProvider` at `args.rowIndex`. */
+function writeEditorValue(args: EditorValueArgs, values: any[]) {
+  if (values.length > 1) {
+    values[0][args.column.field] = values[1];
+    return;
+  }
+  const dataProvider = args.dataProvider ?? args.grid.getDataProvider();
+  dataProvider.setValueByColName(args.rowIndex ?? 0, args.column.field, values[0]);
+}
+
 /***
  * Contains basic SlickGrid editors.
  * @module Editors
@@ -29,6 +56,8 @@ function getEditorAriaLabel(args: { column: Column; grid: Pick<EditorArguments['
  */
 
 export class TextEditor<TData = any, C extends Column<TData> = Column<TData>, O extends GridOption<C> = GridOption<C>> implements Editor {
+  /** DataProvider convention (`loadValue()` / `applyValue(state)`); the item convention calls work too. */
+  static usesDataProvider = true;
   protected input!: HTMLInputElement;
   protected defaultValue?: number | string;
   protected navOnLR?: boolean;
@@ -89,8 +118,12 @@ export class TextEditor<TData = any, C extends Column<TData> = Column<TData>, O 
     this.input.value = val;
   }
 
-  loadValue(item: any) {
-    this.defaultValue = item[this.args.column.field] ?? '';
+  loadValue(item?: any) {
+    const loaded = readEditorValue(this.args, item);
+    if (!loaded) {
+      return;
+    }
+    this.defaultValue = loaded.value ?? '';
     this.input.value = String(this.defaultValue ?? '');
     this.input.defaultValue = String(this.defaultValue ?? '');
     this.input.select();
@@ -100,8 +133,8 @@ export class TextEditor<TData = any, C extends Column<TData> = Column<TData>, O 
     return this.input.value;
   }
 
-  applyValue(item: any, state: any) {
-    item[this.args.column.field] = state;
+  applyValue(...values: any[]) {
+    writeEditorValue(this.args, values);
   }
 
   isValueChanged() {
@@ -124,6 +157,8 @@ export class TextEditor<TData = any, C extends Column<TData> = Column<TData>, O 
 }
 
 export class IntegerEditor<TData = any, C extends Column<TData> = Column<TData>, O extends GridOption<C> = GridOption<C>> implements Editor {
+  /** DataProvider convention (`loadValue()` / `applyValue(state)`); the item convention calls work too. */
+  static usesDataProvider = true;
   protected input!: HTMLInputElement;
   protected defaultValue?: string | number;
   protected navOnLR?: boolean;
@@ -176,8 +211,12 @@ export class IntegerEditor<TData = any, C extends Column<TData> = Column<TData>,
     this.input.focus();
   }
 
-  loadValue(item: any) {
-    this.defaultValue = item[this.args.column.field];
+  loadValue(item?: any) {
+    const loaded = readEditorValue(this.args, item);
+    if (!loaded) {
+      return;
+    }
+    this.defaultValue = loaded.value;
     this.input.value = String(this.defaultValue ?? '');
     this.input.defaultValue = String(this.defaultValue ?? '');
     this.input.select();
@@ -187,8 +226,8 @@ export class IntegerEditor<TData = any, C extends Column<TData> = Column<TData>,
     return parseInt(this.input.value, 10) || 0;
   }
 
-  applyValue(item: any, state: any) {
-    item[this.args.column.field] = state;
+  applyValue(...values: any[]) {
+    writeEditorValue(this.args, values);
   }
 
   isValueChanged() {
@@ -218,6 +257,8 @@ export class IntegerEditor<TData = any, C extends Column<TData> = Column<TData>,
 }
 
 export class FloatEditor<TData = any, C extends Column<TData> = Column<TData>, O extends GridOption<C> = GridOption<C>> implements Editor {
+  /** DataProvider convention (`loadValue()` / `applyValue(state)`); the item convention calls work too. */
+  static usesDataProvider = true;
   protected input!: HTMLInputElement;
   protected defaultValue?: string | number;
   protected navOnLR?: boolean;
@@ -285,8 +326,12 @@ export class FloatEditor<TData = any, C extends Column<TData> = Column<TData>, O
     return (!rtn && rtn !== 0 ? null : rtn);
   }
 
-  loadValue(item: any) {
-    this.defaultValue = item[this.args.column.field];
+  loadValue(item?: any) {
+    const loaded = readEditorValue(this.args, item);
+    if (!loaded) {
+      return;
+    }
+    this.defaultValue = loaded.value;
 
     const decPlaces = this.getDecimalPlaces();
     if (decPlaces !== null
@@ -320,8 +365,8 @@ export class FloatEditor<TData = any, C extends Column<TData> = Column<TData>, O
     return rtn as number;
   }
 
-  applyValue(item: any, state: number | string) {
-    item[this.args.column.field] = state;
+  applyValue(...values: any[]) {
+    writeEditorValue(this.args, values);
   }
 
   isValueChanged() {
@@ -351,6 +396,8 @@ export class FloatEditor<TData = any, C extends Column<TData> = Column<TData>, O
 }
 
 export class FlatpickrEditor<TData = any, C extends Column<TData> = Column<TData>, O extends GridOption<C> = GridOption<C>> implements Editor {
+  /** DataProvider convention (`loadValue()` / `applyValue(state)`); the item convention calls work too. */
+  static usesDataProvider = true;
   protected input!: HTMLInputElement;
   protected defaultValue?: string | number;
   protected flatpickrInstance: any;
@@ -434,8 +481,12 @@ export class FlatpickrEditor<TData = any, C extends Column<TData> = Column<TData
     this.input.focus();
   }
 
-  loadValue(item: any) {
-    this.defaultValue = item[this.args.column.field];
+  loadValue(item?: any) {
+    const loaded = readEditorValue(this.args, item);
+    if (!loaded) {
+      return;
+    }
+    this.defaultValue = loaded.value;
     this.input.value = String(this.defaultValue ?? '');
     this.input.defaultValue = String(this.defaultValue ?? '');
     this.input.select();
@@ -448,8 +499,8 @@ export class FlatpickrEditor<TData = any, C extends Column<TData> = Column<TData
     return this.input.value;
   }
 
-  applyValue(item: any, state: any) {
-    item[this.args.column.field] = state;
+  applyValue(...values: any[]) {
+    writeEditorValue(this.args, values);
   }
 
   isValueChanged() {
@@ -472,6 +523,8 @@ export class FlatpickrEditor<TData = any, C extends Column<TData> = Column<TData
 }
 
 export class YesNoSelectEditor<TData = any, C extends Column<TData> = Column<TData>, O extends GridOption<C> = GridOption<C>> implements Editor {
+  /** DataProvider convention (`loadValue()` / `applyValue(state)`); the item convention calls work too. */
+  static usesDataProvider = true;
   protected select!: HTMLSelectElement;
   protected defaultValue?: string | number;
 
@@ -522,16 +575,20 @@ export class YesNoSelectEditor<TData = any, C extends Column<TData> = Column<TDa
     this.select.focus();
   }
 
-  loadValue(item: any) {
-    this.select.value = ((this.defaultValue = item[this.args.column.field]) ? 'yes' : 'no');
+  loadValue(item?: any) {
+    const loaded = readEditorValue(this.args, item);
+    if (!loaded) {
+      return;
+    }
+    this.select.value = ((this.defaultValue = loaded.value) ? 'yes' : 'no');
   }
 
   serializeValue() {
     return this.select.value === 'yes';
   }
 
-  applyValue(item: any, state: any) {
-    item[this.args.column.field] = state;
+  applyValue(...values: any[]) {
+    writeEditorValue(this.args, values);
   }
 
   isValueChanged() {
@@ -547,6 +604,8 @@ export class YesNoSelectEditor<TData = any, C extends Column<TData> = Column<TDa
 }
 
 export class CheckboxEditor<TData = any, C extends Column<TData> = Column<TData>, O extends GridOption<C> = GridOption<C>> implements Editor {
+  /** DataProvider convention (`loadValue()` / `applyValue(state)`); the item convention calls work too. */
+  static usesDataProvider = true;
   protected input!: HTMLInputElement;
   protected defaultValue?: boolean;
 
@@ -594,8 +653,12 @@ export class CheckboxEditor<TData = any, C extends Column<TData> = Column<TData>
     this.input.focus();
   };
 
-  loadValue(item: any) {
-    this.defaultValue = !!(item[this.args.column.field]);
+  loadValue(item?: any) {
+    const loaded = readEditorValue(this.args, item);
+    if (!loaded) {
+      return;
+    }
+    this.defaultValue = !!(loaded.value);
     if (this.defaultValue) {
       this.input.checked = true;
     } else {
@@ -611,8 +674,8 @@ export class CheckboxEditor<TData = any, C extends Column<TData> = Column<TData>
     return this.input.checked;
   };
 
-  applyValue(item: any, state: any) {
-    item[this.args.column.field] = state;
+  applyValue(...values: any[]) {
+    writeEditorValue(this.args, values);
   }
 
   isValueChanged() {
@@ -628,6 +691,8 @@ export class CheckboxEditor<TData = any, C extends Column<TData> = Column<TData>
 }
 
 export class PercentCompleteEditor<TData = any, C extends Column<TData> = Column<TData>, O extends GridOption<C> = GridOption<C>> implements Editor {
+  /** DataProvider convention (`loadValue()` / `applyValue(state)`); the item convention calls work too. */
+  static usesDataProvider = true;
   protected input!: HTMLInputElement;
   protected defaultValue?: number;
   protected picker!: HTMLDivElement;
@@ -714,8 +779,12 @@ export class PercentCompleteEditor<TData = any, C extends Column<TData> = Column
     this.input.focus();
   };
 
-  loadValue(item: any) {
-    this.defaultValue = item[this.args.column.field];
+  loadValue(item?: any) {
+    const loaded = readEditorValue(this.args, item);
+    if (!loaded) {
+      return;
+    }
+    this.defaultValue = loaded.value;
     this.slider!.value = String(this.defaultValue ?? '');
     this.input.value = String(this.defaultValue ?? '');
     this.input.select();
@@ -725,8 +794,8 @@ export class PercentCompleteEditor<TData = any, C extends Column<TData> = Column
     return parseInt(this.input.value, 10) || 0;
   };
 
-  applyValue(item: any, state: any) {
-    item[this.args.column.field] = state;
+  applyValue(...values: any[]) {
+    writeEditorValue(this.args, values);
   };
 
   isValueChanged() {
@@ -754,6 +823,8 @@ export class PercentCompleteEditor<TData = any, C extends Column<TData> = Column
  * KeyDown events are also handled to provide handling for Tab, Shift-Tab, Esc and Ctrl-Enter.
  */
 export class LongTextEditor<TData = any, C extends Column<TData> = Column<TData>, O extends GridOption<C> = GridOption<C>> implements Editor {
+  /** DataProvider convention (`loadValue()` / `applyValue(state)`); the item convention calls work too. */
+  static usesDataProvider = true;
   protected input!: HTMLTextAreaElement;
   protected wrapper!: HTMLDivElement;
   protected defaultValue?: string;
@@ -888,8 +959,12 @@ export class LongTextEditor<TData = any, C extends Column<TData> = Column<TData>
     this.input.focus();
   };
 
-  loadValue(item: any) {
-    this.input.value = this.defaultValue = item[this.args.column.field];
+  loadValue(item?: any) {
+    const loaded = readEditorValue(this.args, item);
+    if (!loaded) {
+      return;
+    }
+    this.input.value = this.defaultValue = loaded.value;
     this.input.select();
   };
 
@@ -897,8 +972,8 @@ export class LongTextEditor<TData = any, C extends Column<TData> = Column<TData>
     return this.input.value;
   };
 
-  applyValue(item: any, state: any) {
-    item[this.args.column.field] = state;
+  applyValue(...values: any[]) {
+    writeEditorValue(this.args, values);
   };
 
   isValueChanged() {

@@ -20,6 +20,9 @@ export interface DataProviderOption {
 
   /** Forces the key type instead of detecting it from the source. */
   rowKeyType?: RowKeyType;
+
+  /** DictProvider only: the row index its single row answers to (default 0). */
+  dictRow?: number;
 }
 
 /**

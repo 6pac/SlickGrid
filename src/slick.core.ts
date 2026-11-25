@@ -2314,7 +2314,10 @@ export class SlickCustomDataViewDataProvider<T = any> extends SlickBaseDataProvi
   }
 }
 
-/** One-row provider over a plain dict: the composite editor's form values, and a handy test double. */
+/**
+ * One-row provider over a plain dict: the composite editor's form values, an add-new row edit, and a handy test double.
+ * Its single row is row 0, or the `dictRow` option (so an editor keeps its own `rowIndex`).
+ */
 export class SlickDictDataProvider<T = any> extends SlickBaseDataProvider<T> {
   dataProviderType = 'dict';
 
@@ -2322,12 +2325,20 @@ export class SlickDictDataProvider<T = any> extends SlickBaseDataProvider<T> {
     super(dict, fnGetColNameFromIndex, options);
   }
 
+  protected get dictRow() {
+    return this.options.dictRow ?? 0;
+  }
+
   rowCount() {
     return 1;
   }
 
+  rowIsLoaded(row: number) {
+    return row === this.dictRow && isPresent(this.dataObject);
+  }
+
   rowData(row: number): T {
-    return (row === 0 ? this.dataObject : undefined) as T;
+    return (row === this.dictRow ? this.dataObject : undefined) as T;
   }
 
   rowMetadata(_row: number): ItemMetadata | null {
@@ -2335,7 +2346,7 @@ export class SlickDictDataProvider<T = any> extends SlickBaseDataProvider<T> {
   }
 
   getValueByColName(row: number, colName: string) {
-    return row === 0 ? this.dataObject[colName] : undefined;
+    return row === this.dictRow ? this.dataObject[colName] : undefined;
   }
 
   setValueByColName(row: number, colName: string, value: any) {
@@ -2361,8 +2372,8 @@ export class SlickDictDataProvider<T = any> extends SlickBaseDataProvider<T> {
   }
 
   protected checkRow(row: number) {
-    if (row !== 0) {
-      throw new Error(`${DATA_PROVIDER_ERROR_PREFIX} a dict provider has a single row 0, not row ${row}.`);
+    if (row !== this.dictRow) {
+      throw new Error(`${DATA_PROVIDER_ERROR_PREFIX} a dict provider has a single row ${this.dictRow}, not row ${row}.`);
     }
   }
 }

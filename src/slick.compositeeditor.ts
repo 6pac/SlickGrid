@@ -1,8 +1,9 @@
-import type { Column, CompositeEditorOption, Editor, EditorArguments, HtmlElementPosition } from './models/index.js';
-import { Utils as Utils_ } from './slick.core.js';
+import type { Column, CompositeEditorOption, Editor, EditorArguments, EditorConstructor, HtmlElementPosition, SlickDataProvider } from './models/index.js';
+import { SlickDictDataProvider as SlickDictDataProvider_, Utils as Utils_ } from './slick.core.js';
 
 // for (iife) load Slick methods from global Slick object, or use imports for (esm)
 const Utils = IIFE_ONLY ? Slick.Utils : Utils_;
+const SlickDictDataProvider = IIFE_ONLY ? Slick.DictProvider : SlickDictDataProvider_;
 
 /**
  * Create a prototype-free dynamic map while retaining the historical
@@ -92,6 +93,38 @@ export function SlickCompositeEditor(columns: Column[], containers: Array<HTMLDi
     // @ts-ignore
     const context: any = this;
     let editors: Array<Editor & { args: EditorArguments }> = [];
+    // whether each editor is called in the DataProvider convention (`loadValue()` / `applyValue(state)`)
+    let editorUsesDP: boolean[] = [];
+    // each editor's own args object (function editors keep it in a closure rather than on `this.args`)
+    let editorArgs: EditorArguments[] = [];
+    const gridArgs = args as unknown as EditorArguments;
+
+    function usesDataProvider(column: Column) {
+      const grid = gridArgs.grid;
+      return typeof grid?.editorUsesDataProvider === 'function'
+        ? grid.editorUsesDataProvider(column.editor, column)
+        : (column.editor as EditorConstructor).usesDataProvider === true;
+    }
+
+    /**
+     * Points a DataProvider-convention editor at the row being edited: the grid's provider and row when the composite
+     * itself is called in the DataProvider convention, or a `DictProvider` over `item` when it is called with an item.
+     */
+    function pointAt(target: EditorArguments, item: any) {
+      if (item !== undefined) {
+        target.dataProvider = new SlickDictDataProvider(item, undefined, { dictRow: gridArgs.rowIndex ?? 0 });
+      } else {
+        target.dataProvider = gridArgs.dataProvider ?? gridArgs.grid?.getDataProvider();
+      }
+      target.rowIndex = gridArgs.rowIndex ?? 0;
+    }
+
+    /** The row item for item-convention editors when the composite is called in the DataProvider convention; undefined for a row that is not loaded. */
+    function rowItem(): any {
+      const dataProvider: SlickDataProvider | undefined = gridArgs.dataProvider ?? gridArgs.grid?.getDataProvider();
+      const row = gridArgs.rowIndex ?? 0;
+      return dataProvider?.rowIsLoaded(row) ? dataProvider.rowData(row) : undefined;
+    }
 
     function init() {
       let newArgs: any = {};
@@ -111,6 +144,8 @@ export function SlickCompositeEditor(columns: Column[], containers: Array<HTMLDi
           const currentEditor = new (column.editor as any)(newArgs) as Editor & { args: EditorArguments };
           options.editors[column.id] = currentEditor; // add every Editor instance refs
           editors.push(currentEditor);
+          editorUsesDP.push(usesDataProvider(column));
+          editorArgs.push(newArgs);
         }
         idx++;
       }
@@ -132,6 +167,8 @@ export function SlickCompositeEditor(columns: Column[], containers: Array<HTMLDi
 
       options.destroy?.();
       editors = [];
+      editorUsesDP = [];
+      editorArgs = [];
     };
 
 
@@ -161,19 +198,35 @@ export function SlickCompositeEditor(columns: Column[], containers: Array<HTMLDi
       return serializedValue;
     };
 
-    context.applyValue = (item: any, state: any) => {
+    // called as applyValue(item, state) in the item convention, or applyValue(state) in the DataProvider convention
+    context.applyValue = (...values: any[]) => {
+      const item = values.length > 1 ? values[0] : undefined;
+      const state = values.length > 1 ? values[1] : values[0];
+      const target = values.length > 1 ? item : rowItem();
       let idx = 0;
       while (idx < editors.length) {
-        editors[idx].applyValue(item, state[idx]);
+        if (editorUsesDP[idx]) {
+          pointAt(editorArgs[idx], item);
+          editors[idx].applyValue(state[idx]);
+        } else {
+          editors[idx].applyValue(target, state[idx]);
+        }
         idx++;
       }
     };
 
-    context.loadValue = (item: any) => {
+    // called as loadValue(item) in the item convention, or loadValue() in the DataProvider convention
+    context.loadValue = (item?: any) => {
+      const target = item !== undefined ? item : rowItem();
       let idx = 0;
 
       while (idx < editors.length) {
-        editors[idx].loadValue(item);
+        if (editorUsesDP[idx]) {
+          pointAt(editorArgs[idx], item);
+          editors[idx].loadValue();
+        } else if (target !== undefined) {
+          editors[idx].loadValue(target);
+        }
         idx++;
       }
     };
@@ -267,6 +320,8 @@ export function SlickCompositeEditor(columns: Column[], containers: Array<HTMLDi
   // so we can do "editor instanceof Slick.CompositeEditor
   // @ts-ignore
   editor.prototype = this;
+  // the grid calls the composite in the DataProvider convention; it calls each of its editors in that editor's own convention
+  (editor as unknown as EditorConstructor).usesDataProvider = true;
   return editor;
 }
 

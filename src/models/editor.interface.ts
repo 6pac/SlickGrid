@@ -50,16 +50,23 @@ export interface Editor {
   /**
    * Deserialize the value(s) saved to "state" and apply them to the data item.
    * This method may get called after the editor itself has been destroyed,
-   * treat it as an equivalent of a Java/C# "static" method - no instance variables should be accessed
+   * treat it as an equivalent of a Java/C# "static" method - no instance variables should be accessed.
+   *
+   * Item convention: `applyValue(item, state)`. DataProvider convention (static `usesDataProvider = true`):
+   * `applyValue(state)`, writing through `args.dataProvider` at `args.rowIndex`.
    */
-  applyValue: (item: any, state: any) => void;
+  applyValue: (itemOrState: any, state?: any) => void;
 
   /**
    * Load the value(s) from the data item and update the UI
    * this method will be called immediately after the editor is initialized
-   * it may also be called by the grid if if the row/cell being edited is updated via grid.updateRow/updateCell
+   * it may also be called by the grid if if the row/cell being edited is updated via grid.updateRow/updateCell.
+   *
+   * Item convention: `loadValue(item)`. DataProvider convention (static `usesDataProvider = true`):
+   * `loadValue()`, reading through `args.dataProvider` at `args.rowIndex`; it is also called for a row
+   * that is not loaded (such as the add-new row), where `args.dataProvider.rowIsLoaded(args.rowIndex)` is false.
    */
-  loadValue: (item: any) => void;
+  loadValue: (item?: any) => void;
 
   preClick?: () => void;
 
@@ -90,4 +97,12 @@ export type EditorConstructor = {
 
   /** Static flag used in makeActiveCellEditable. */
   suppressClearOnEdit?: boolean;
+
+  /**
+   * Static flag declaring the editor's convention: `true` for the DataProvider convention
+   * (`loadValue()` / `applyValue(state)`, reading and writing through `args.dataProvider` at `args.rowIndex`),
+   * `false` for the item convention (`loadValue(item)` / `applyValue(item, state)`).
+   * Unset, the grid's `defaultEditorApi` option decides.
+   */
+  usesDataProvider?: boolean;
 };

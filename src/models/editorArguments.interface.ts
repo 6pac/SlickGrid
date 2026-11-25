@@ -1,6 +1,6 @@
 import type { SlickDataView } from '../slick.dataview.js';
 import type { SlickGrid } from '../slick.grid.js';
-import type { Column, ElementPosition, GridOption, PositionMethod } from './index.js';
+import type { Column, ElementPosition, GridOption, PositionMethod, SlickDataProvider } from './index.js';
 
 export interface EditorArguments<TData = any, C extends Column<TData> = Column<TData>, O extends GridOption<C> = GridOption<C>> {
   /** Column Definition */
@@ -14,6 +14,13 @@ export interface EditorArguments<TData = any, C extends Column<TData> = Column<T
 
   /** Editor HTML DOM element container */
   container: HTMLDivElement;
+
+  /**
+   * Data provider the editor reads and writes through in the DataProvider convention, at `rowIndex`.
+   * The grid passes its own provider, except for an add-new row edit applied to a new item (a `DictProvider`
+   * over that item answering at `rowIndex`); the composite editor passes its own.
+   */
+  dataProvider?: SlickDataProvider;
 
   /** Slick DataView */
   dataView?: SlickDataView;
@@ -29,6 +36,9 @@ export interface EditorArguments<TData = any, C extends Column<TData> = Column<T
 
   /** Item DataContext */
   item: any;
+
+  /** Grid row being edited (the add-new row when it equals the data length). */
+  rowIndex?: number;
 
   /** Editor Position  */
   position: PositionMethod | ElementPosition;

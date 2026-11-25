@@ -156,6 +156,14 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
   /** Default column width, is set to 80 when null */
   defaultColumnWidth?: number;
 
+  /**
+   * Convention for editors that do not declare one with a static `usesDataProvider`:
+   * `'item'` (default) calls `loadValue(item)` / `applyValue(item, state)`,
+   * `'dp'` calls `loadValue()` / `applyValue(state)`, the editor reading and writing through
+   * `args.dataProvider` at `args.rowIndex`.
+   */
+  defaultEditorApi?: 'item' | 'dp';
+
   /** Default cell Formatter that will be used by the grid */
   defaultFormatter?: AnyFormatter;
 
