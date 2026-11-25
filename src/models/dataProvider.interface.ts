@@ -25,17 +25,28 @@ export interface DataProviderOption {
   dictRow?: number;
 }
 
+/** `dataProviderType` values of the built-in providers, plus the bf FlexTable classes' `'Flex.'`. */
+export type DataProviderTypeName = 'plain javascript object' | 'Slick.DataView' | 'Slick.CustomDataView' | 'dict' | 'Flex.';
+
 /**
  * The uniform data API the grid reads and writes rows through, whatever the source:
  * a plain array, a Slick.DataView, a custom data view, or an external provider (e.g. a FlexTable adaptor).
  * Every `row` argument is a view row index, the same index the grid passes to formatters and editors.
  */
 export interface SlickDataProvider<T = any> {
-  /** Identifies the provider's source type; external providers set their own (e.g. `'Flex.'`). */
-  dataProviderType: string;
+  /**
+   * Identifies the provider's source type, so a formatter, editor or plugin can take source-specific action on
+   * `getSourceObject()`: one of the `Slick.DataProviderType` values for the built-in providers, or the external
+   * provider's own (the bf FlexTable classes use `'Flex.'`). Note that an editor's `args.dataProvider` is a `'dict'`
+   * provider inside the composite editor and for an add-new row edit applied to a new item; `args.grid.getDataProvider()`
+   * is always the grid's own.
+   */
+  dataProviderType: DataProviderTypeName | (string & {});
 
   /** Replaces the source object; the new source must be of the same type. */
   setSourceObject(dataObject: any): void;
+
+  /** The raw source object: the array, the DataView, the custom data view, the dict, or the external provider's own source. */
   getSourceObject(): any;
 
   colIndexFromName?: ((colName: string) => number | undefined) | null;

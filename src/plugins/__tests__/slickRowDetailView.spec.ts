@@ -150,6 +150,11 @@ describe('SlickRowDetailView', () => {
     expect(() => plugin.init(null as unknown as SlickGrid)).toThrow(/requires the Grid instance/);
   });
 
+  it('rejects a grid whose data source is not a DataView', () => {
+    const plainGrid = { ...grid, getData: vi.fn(() => [{ id: 1 }]) } as unknown as SlickGrid;
+    expect(() => plugin.init(plainGrid)).toThrow(/requires a SlickDataView/);
+  });
+
   it('supports option updates and collapses existing details when singleRowExpand is enabled', () => {
     init();
     plugin.expandDetailView(item);

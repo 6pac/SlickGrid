@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   DataProviderFactory,
+  DataProviderType,
   markDPFormatter,
   SlickArrayDataProvider,
   SlickCustomDataViewDataProvider,
@@ -763,5 +764,32 @@ describe('SlickDataView DataProvider extensions', () => {
 
     dv.setRowUnfiltered(0, { id: 3, title: 'Replaced', effort: 0 });
     expect(dv.getItemById(3).title).toBe('Replaced');
+  });
+});
+
+describe('DataProviderType', () => {
+  it('names every built-in provider type and keeps the raw source reachable', () => {
+    const array = makeItems(2);
+    const dataView = new SlickDataView({ inlineFilters: false });
+    dataView.setItems(makeItems(2));
+    const custom = { getLength: () => 1, getItem: () => ({ id: 1 }) };
+    const dict = { a: 1 };
+    const flex = { dataProviderType: 'Flex.', rowCount: () => 0 };
+
+    const cases: Array<[any, string]> = [
+      [array, DataProviderType.Array],
+      [dataView, DataProviderType.DataView],
+      [custom, DataProviderType.CustomDataView],
+      [flex, DataProviderType.Flex],
+    ];
+    cases.forEach(([source, type]) => {
+      const provider = DataProviderFactory(source, colName);
+      expect(provider.dataProviderType).toBe(type);
+    });
+    expect(DataProviderFactory(array, colName).getSourceObject()).toBe(array);
+    expect(DataProviderFactory(dataView, colName).getSourceObject()).toBe(dataView);
+    expect(new SlickDictDataProvider(dict).dataProviderType).toBe(DataProviderType.Dict);
+    expect(new SlickDictDataProvider(dict).getSourceObject()).toBe(dict);
+    expect(DataProviderType).toEqual({ Array: 'plain javascript object', DataView: 'Slick.DataView', CustomDataView: 'Slick.CustomDataView', Dict: 'dict', Flex: 'Flex.' });
   });
 });

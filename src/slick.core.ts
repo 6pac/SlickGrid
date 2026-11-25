@@ -2047,7 +2047,7 @@ export abstract class SlickBaseDataProvider<T = any> implements SlickDataProvide
 
 /** Provider over a plain array of items (key/value objects). */
 export class SlickArrayDataProvider<T = any> extends SlickBaseDataProvider<T> {
-  dataProviderType = 'plain javascript object';
+  dataProviderType: string = DataProviderType.Array;
   protected rowsById?: Map<RowKey, number>;
   protected keyedLength: number;
 
@@ -2146,7 +2146,7 @@ export class SlickArrayDataProvider<T = any> extends SlickBaseDataProvider<T> {
  * adds and removes go to the underlying items through their ids, then the DataView refreshes.
  */
 export class SlickDataViewDataProvider<T = any> extends SlickBaseDataProvider<T> {
-  dataProviderType = 'Slick.DataView';
+  dataProviderType: string = DataProviderType.DataView;
 
   rowCount() {
     return this.dataObject.getLength();
@@ -2254,7 +2254,7 @@ export class SlickDataViewDataProvider<T = any> extends SlickBaseDataProvider<T>
  * removes. Like the grid before providers, it falls back to `length` and `[row]` when the view lacks those methods.
  */
 export class SlickCustomDataViewDataProvider<T = any> extends SlickBaseDataProvider<T> {
-  dataProviderType = 'Slick.CustomDataView';
+  dataProviderType: string = DataProviderType.CustomDataView;
 
   rowCount(): number {
     return typeof this.dataObject.getLength === 'function' ? this.dataObject.getLength() : this.dataObject.length || 0;
@@ -2319,7 +2319,7 @@ export class SlickCustomDataViewDataProvider<T = any> extends SlickBaseDataProvi
  * Its single row is row 0, or the `dictRow` option (so an editor keeps its own `rowIndex`).
  */
 export class SlickDictDataProvider<T = any> extends SlickBaseDataProvider<T> {
-  dataProviderType = 'dict';
+  dataProviderType: string = DataProviderType.Dict;
 
   constructor(dict: T, fnGetColNameFromIndex?: DataProviderColNameFn, options?: DataProviderOption) {
     super(dict, fnGetColNameFromIndex, options);
@@ -2454,6 +2454,127 @@ export class SlickRowIndexMapKeys {
  * FlexTable adaptor). Members the provider already has are left alone. The default keys are view rows,
  * which is how the grid identified id-less rows before providers existed.
  */
+/** Options of `SlickRowKeySelection`, matching `DataView.syncGridSelection(grid, preserveHidden, preserveHiddenOnSelectionChange)`. */
+export interface RowKeySelectionOption {
+  /** Keep the keys of selected rows that a provider change hides (filter, paging), so they are selected again when they reappear. */
+  preserveHidden?: boolean;
+  /** With a multi-select grid, keep the keys of hidden selected rows when the user changes the selection of the visible ones. */
+  preserveHiddenOnSelectionChange?: boolean;
+}
+
+/**
+ * Keeps a grid's row selection by row key (§3.7) across provider changes - the key-based equivalent of
+ * `DataView.syncGridSelection()`, for any provider, id-keyed or index-keyed (FlexTable). The grid selects view rows;
+ * this tracks the selected keys and re-selects their current rows on `refresh()`.
+ *
+ * `refresh()` runs on the provider's or its source's `onRowsChanged` / `onRowCountChanged` events when they exist
+ * (DataView and the FlexTable adaptor have them); otherwise call it after changing the provider (sort, filter, paging).
+ * Index keys that a hard delete renumbers (`keyVersion()` changes) must be remapped by the app, e.g. with
+ * `Slick.RowIndexMapKeys.remapAfterRemove()` and `setSelectedKeys()`.
+ */
+export class SlickRowKeySelection {
+  /** Fired when the selected keys change, from the user or a refresh; `rows` are their current view rows. */
+  onSelectedRowKeysChanged: SlickEvent<{ grid: SlickGrid; keys: RowKey[]; rows: number[]; }>;
+  protected selectedKeys: RowKey[] = [];
+  protected inHandler = false;
+  protected handler = new SlickEventHandler();
+  protected options: RowKeySelectionOption;
+
+  constructor(protected grid: SlickGrid, options?: RowKeySelectionOption) {
+    this.options = options || {};
+    this.onSelectedRowKeysChanged = new SlickEvent('onSelectedRowKeysChanged');
+    this.selectedKeys = this.keysOf(grid.getSelectedRows());
+    this.handler.subscribe(grid.onSelectedRowsChanged, (_e: SlickEventData, args: { rows: number[]; }) => {
+      if (!this.inHandler) {
+        this.applyGridRows(args.rows);
+      }
+    });
+    const provider = grid.getDataProvider();
+    [provider, provider.getSourceObject?.()].filter((target, i, all) => target && all.indexOf(target) === i).forEach((target: any) => {
+      ['onRowsChanged', 'onRowCountChanged'].forEach((name) => {
+        if (typeof target[name]?.subscribe === 'function') {
+          this.handler.subscribe(target[name], () => this.refresh());
+        }
+      });
+    });
+  }
+
+  /** The selected row keys, including hidden ones when hidden selections are preserved. */
+  getSelectedKeys(): RowKey[] {
+    return this.selectedKeys.slice();
+  }
+
+  /** Selects the rows of these keys (hidden ones are kept only when `preserveHidden` is on). */
+  setSelectedKeys(keys: RowKey[]) {
+    this.selectedKeys = this.unique(keys);
+    this.refresh(true);
+  }
+
+  /** Re-selects the current rows of the selected keys, after the provider changed. */
+  refresh(notify = false) {
+    if (this.inHandler) {
+      return;
+    }
+    const rows = this.rowsOf(this.selectedKeys);
+    let changed = notify;
+    if (!this.options.preserveHidden) {
+      const visibleKeys = this.keysOf(rows);
+      changed = changed || visibleKeys.length !== this.selectedKeys.length;
+      this.selectedKeys = visibleKeys;
+    }
+    this.inHandler = true;
+    try {
+      this.grid.setSelectedRows(rows, 'SlickRowKeySelection.refresh');
+    } finally {
+      this.inHandler = false;
+    }
+    if (changed) {
+      this.notify(rows);
+    }
+  }
+
+  destroy() {
+    this.handler.unsubscribeAll();
+    this.onSelectedRowKeysChanged.unsubscribe();
+  }
+
+  protected applyGridRows(rows: number[]) {
+    let keys = this.keysOf(rows);
+    if (this.options.preserveHiddenOnSelectionChange && this.grid.getOptions().multiSelect) {
+      const provider = this.grid.getDataProvider();
+      keys = this.unique(this.selectedKeys.filter((key) => provider.rowIndexFromKey(key) === undefined).concat(keys));
+    }
+    this.selectedKeys = keys;
+    this.notify(rows);
+  }
+
+  protected notify(rows: number[]) {
+    this.onSelectedRowKeysChanged.notify({ grid: this.grid, keys: this.getSelectedKeys(), rows }, new SlickEventData(), this);
+  }
+
+  protected keysOf(rows: number[]): RowKey[] {
+    const provider = this.grid.getDataProvider();
+    const count = provider.rowCount();
+    return rows.filter((row) => row >= 0 && row < count).map((row) => provider.rowKey(row));
+  }
+
+  protected rowsOf(keys: RowKey[]): number[] {
+    const provider = this.grid.getDataProvider();
+    const rows: number[] = [];
+    keys.forEach((key) => {
+      const row = provider.rowIndexFromKey(key);
+      if (row !== undefined) {
+        rows.push(row);
+      }
+    });
+    return rows;
+  }
+
+  protected unique(keys: RowKey[]) {
+    return Array.from(new Set(keys));
+  }
+}
+
 function withDefaultRowKeys<T>(provider: any): SlickDataProvider<T> {
   if (typeof provider.rowKey !== 'function') {
     provider.rowKeyType = 'index';
@@ -2485,7 +2606,7 @@ export function DataProviderFactory<T = any>(dataObject: any, fnGetColNameFromIn
     return new SlickArrayDataProvider<T>(dataObject, fnGetColNameFromIndex, options);
   }
   if (dataObject && typeof dataObject.dataProviderType === 'string') {
-    if (dataObject.dataProviderType === 'Slick.DataView') {
+    if (dataObject.dataProviderType === DataProviderType.DataView) {
       return new SlickDataViewDataProvider<T>(dataObject, fnGetColNameFromIndex, options);
     }
     return withDefaultRowKeys<T>(dataObject);
@@ -2499,6 +2620,23 @@ export function DataProviderFactory<T = any>(dataObject: any, fnGetColNameFromIn
   throw new Error(`${DATA_PROVIDER_ERROR_PREFIX} unsupported data source: expected an array, a DataView, a custom data view or an object with a dataProviderType.`);
 }
 
+/**
+ * `dataProviderType` values, for code that acts on `provider.getSourceObject()` by source type
+ * (e.g. `provider.dataProviderType === Slick.DataProviderType.DataView`). The strings are the old fork's.
+ */
+export const DataProviderType = {
+  /** a plain array */
+  Array: 'plain javascript object',
+  /** a Slick.DataView, or a DataView-like object (`getRowById`/`getItemById`/`getIdPropertyName`) */
+  DataView: 'Slick.DataView',
+  /** any other object with `getLength`/`getItem` */
+  CustomDataView: 'Slick.CustomDataView',
+  /** a `DictProvider`: the composite editor, an add-new row edit applied to a new item, test doubles */
+  Dict: 'dict',
+  /** the bf FlexTable classes (`FlexTable`, `FlexView`, `SlickGridAdaptor`) */
+  Flex: 'Flex.',
+} as const;
+
 /** Marks a formatter as using the DataProvider convention `(row, cell, value, columnDef, grid, dataProvider, hasRow)`. */
 export function markDPFormatter<T = any>(formatter: (...args: Parameters<DataProviderFormatter<T>>) => ReturnType<DataProviderFormatter<T>>): DataProviderFormatter<T> {
   (formatter as DataProviderFormatter<T>).usesDataProvider = true;
@@ -2508,8 +2646,10 @@ export function markDPFormatter<T = any>(formatter: (...args: Parameters<DataPro
 const SlickCore = {
   BaseDataProvider: SlickBaseDataProvider,
   DataProviderFactory,
+  DataProviderType,
   DictProvider: SlickDictDataProvider,
   RowIndexMapKeys: SlickRowIndexMapKeys,
+  RowKeySelection: SlickRowKeySelection,
   markDPFormatter,
   DockingController,
   Event: SlickEvent,
@@ -2599,7 +2739,7 @@ const SlickCore = {
 export const {
   EditorLock, Event, EventData, EventHandler, Group, GroupTotals, NonDataRow, Range, CopyRange, DragExtendHandle,
   RegexSanitizer, GlobalEditorLock, keyCode, preClickClassName, GridAutosizeColsMode, ColAutosizeMode,
-  RowSelectionMode, CellSelectionMode, ValueFilterMode, WidthEvalMode, BaseDataProvider, DictProvider, RowIndexMapKeys
+  RowSelectionMode, CellSelectionMode, ValueFilterMode, WidthEvalMode, BaseDataProvider, DictProvider, RowIndexMapKeys, RowKeySelection
 } = SlickCore;
 
 // also add to global object when exist

@@ -20,6 +20,7 @@ export interface ExternalCopyClipCommand {
 
   execute: () => void;
   markCopySelection: (ranges: SlickRange[]) => void;
-  setDataItemValueForColumn: (item: any, columnDef: Column, value: any) => any | void;
+  /** Writes a pasted value; `row` (the grid row) lets it write through the grid's provider when the rows are not live items. */
+  setDataItemValueForColumn: (item: any, columnDef: Column, value: any, row?: number) => any | void;
   undo: () => void;
 }

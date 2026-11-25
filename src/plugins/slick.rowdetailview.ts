@@ -180,6 +180,9 @@ export class SlickRowDetailView {
     this._gridUid = grid.getUID();
     this._gridOptions = grid.getOptions() || {};
     this._dataView = this._grid.getData<SlickDataView>();
+    if (typeof this._dataView?.insertItem !== 'function' || typeof this._dataView?.getRowById !== 'function') {
+      throw new Error('[SlickGrid] RowDetailView Plugin requires a SlickDataView (or a source with the same insertItem/deleteItem/getRowById API) as the grid data; it does not support other data providers.');
+    }
     this._keyPrefix = this._options?.keyPrefix ?? '_';
     Utils.addSlickEventPubSubWhenDefined(grid.getPubSubService(), this);
 

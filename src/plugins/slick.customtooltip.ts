@@ -303,7 +303,7 @@ export class SlickCustomTooltip {
       const cell = (targetClassName && /l\d+/.exec(targetClassName || '')) ? this._grid.getCellFromEvent(e) : null;
 
       if (cell) {
-        const item = this._dataView ? this._dataView.getItem(cell.row) : this._grid.getDataItem(cell.row);
+        const item = typeof this._dataView?.getItem === 'function' ? this._dataView.getItem(cell.row) : this._grid.getDataItem(cell.row);
         const columnDef = this._grid.getColumns()[cell.cell];
         this._cellNodeElm = this._grid.getCellNode(cell.row, cell.cell) as HTMLDivElement;
         this._cellTooltipOptions = Utils.extend(true, {}, this._options, columnDef?.customTooltip);
