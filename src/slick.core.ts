@@ -2449,11 +2449,6 @@ export class SlickRowIndexMapKeys {
   }
 }
 
-/**
- * Fills in index-keyed row-key methods on an external provider that predates them (e.g. an older
- * FlexTable adaptor). Members the provider already has are left alone. The default keys are view rows,
- * which is how the grid identified id-less rows before providers existed.
- */
 /** Options of `SlickRowKeySelection`, matching `DataView.syncGridSelection(grid, preserveHidden, preserveHiddenOnSelectionChange)`. */
 export interface RowKeySelectionOption {
   /** Keep the keys of selected rows that a provider change hides (filter, paging), so they are selected again when they reappear. */
@@ -2575,6 +2570,11 @@ export class SlickRowKeySelection {
   }
 }
 
+/**
+ * Fills in index-keyed row-key methods on an external provider that predates them (e.g. an older
+ * FlexTable adaptor). Members the provider already has are left alone. The default keys are view rows,
+ * which is how the grid identified id-less rows before providers existed.
+ */
 function withDefaultRowKeys<T>(provider: any): SlickDataProvider<T> {
   if (typeof provider.rowKey !== 'function') {
     provider.rowKeyType = 'index';
