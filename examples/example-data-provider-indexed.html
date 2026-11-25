@@ -1,0 +1,277 @@
+<!DOCTYPE HTML>
+<html>
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <link rel="shortcut icon" type="image/ico" href="favicon.ico" />
+  <title>SlickGrid example: Custom index-keyed data provider</title>
+  <link rel="stylesheet" href="../dist/styles/css/slick-icons.css" type="text/css"/>
+  <link rel="stylesheet" href="../dist/styles/css/example-demo.css" type="text/css"/>
+  <link rel="stylesheet" href="../dist/styles/css/slick-alpine-theme.css" type="text/css"/>
+  <style>
+    .group-row .slick-cell { background: #eef2f7; font-weight: bold; }
+    .cell-salary { justify-content: flex-end; }
+    #log { font-family: monospace; font-size: 12px; white-space: pre-wrap; max-height: 160px; overflow: auto; border: 1px solid #ddd; padding: 4px; }
+  </style>
+</head>
+<body>
+<h2 class="title">Example - Custom index-keyed data provider</h2>
+<div style="position:relative">
+  <div style="width:640px;">
+    <div class="grid-header" style="width:100%">
+      <label>Staff (column store, no row objects)</label>
+    </div>
+    <div id="myGrid" class="slick-container" style="width:100%;height:440px;"></div>
+  </div>
+
+  <div class="options-panel">
+    <h2>
+      <a href="./index.html" style="text-decoration: none; font-size: 22px">&#x2302;</a>
+      Demonstrates:
+    </h2>
+    <ul>
+      <li>A custom <code>SlickDataProvider</code> passed as the <code>dataProvider</code> option. It keeps each column in its own array and never builds row objects.</li>
+      <li>Index-keyed rows: a row's key is its index in the store, so it survives sort, filter and grouping. <code>Slick.RowKeySelection</code> keeps the checked rows on their data.</li>
+      <li>Group header rows built by the provider through <code>rowMetadata()</code>, with a DataProvider-convention row formatter.</li>
+      <li>DataProvider-convention formatters (<code>Slick.markDPFormatter</code>) and the built-in editors, which read and write through the provider.</li>
+      <li>The add-new row: <code>onAutoAddNewRow</code> adds the row to the provider, and the edit is applied to it.</li>
+    </ul>
+    <h2>Controls</h2>
+    <label>Filter name: <input id="filter" type="text" data-test="filter"></label>
+    <label><input id="group" type="checkbox" data-test="group"> Group by department</label>
+    <div>Selected keys: <span id="selectedKeys" data-test="selected-keys"></span></div>
+    <h2>Change log</h2>
+    <div id="log" data-test="log"></div>
+    <h2>View Source:</h2>
+    <ul>
+      <li><a href="https://github.com/6pac/SlickGrid/blob/master/examples/example-data-provider-indexed.html" target="_sourcewindow"> View the source for this example on Github</a></li>
+    </ul>
+  </div>
+</div>
+
+<script src="../dist/browser/slick.core.js"></script>
+<script src="../dist/browser/slick.interactions.js"></script>
+<script src="../dist/browser/slick.grid.js"></script>
+<script src="../dist/browser/slick.formatters.js"></script>
+<script src="../dist/browser/slick.editors.js"></script>
+<script src="../dist/browser/plugins/slick.rowselectionmodel.js"></script>
+<script src="../dist/browser/plugins/slick.checkboxselectcolumn.js"></script>
+
+<script>
+  /**
+   * A column store: one array per field, a view of store indexes (rowIndexMap), and optional group header rows.
+   * It implements the SlickDataProvider interface directly; nothing here is a row object the grid could hold on to.
+   */
+  class ColumnStoreProvider {
+    constructor(fields) {
+      this.dataProviderType = 'Example.ColumnStore';
+      this.rowKeyType = 'index';
+      this.fields = fields;
+      this.cols = Object.fromEntries(fields.map(f => [f, []]));
+      this.view = [];              // per view row: a store index (number) or a group header { group, count }
+      this.sortField = null;
+      this.sortAsc = true;
+      this.filterText = '';
+      this.groupField = null;
+      this.version = 0;
+      this.onRowsChanged = new Slick.Event();
+      this.onRowCountChanged = new Slick.Event();
+    }
+
+    // -- source
+    getSourceObject() { return this.cols; }
+    setSourceObject(cols) { this.cols = cols; this.refresh(); }
+    get storeLength() { return this.cols[this.fields[0]].length; }
+
+    // -- view
+    refresh() {
+      const prevCount = this.view.length;
+      let rows = [];
+      for (let i = 0; i < this.storeLength; i++) {
+        if (!this.filterText || String(this.cols.name[i]).toLowerCase().includes(this.filterText)) {
+          rows.push(i);
+        }
+      }
+      if (this.sortField) {
+        const col = this.cols[this.sortField];
+        const dir = this.sortAsc ? 1 : -1;
+        rows.sort((a, b) => (col[a] > col[b] ? 1 : col[a] < col[b] ? -1 : a - b) * dir);
+      }
+      if (this.groupField) {
+        const col = this.cols[this.groupField];
+        const groups = new Map();
+        rows.forEach(i => { const g = col[i]; groups.has(g) || groups.set(g, []); groups.get(g).push(i); });
+        rows = [];
+        [...groups.keys()].sort().forEach(g => rows.push({ group: g, count: groups.get(g).length }, ...groups.get(g)));
+      }
+      this.view = rows;
+      this.version++;
+      this.keyIndex = null;
+      if (prevCount !== rows.length) {
+        this.onRowCountChanged.notify({ previous: prevCount, current: rows.length });
+      }
+      this.onRowsChanged.notify({});
+    }
+    sort(field, asc) { this.sortField = field; this.sortAsc = asc; this.refresh(); }
+    filter(text) { this.filterText = text.toLowerCase(); this.refresh(); }
+    groupBy(field) { this.groupField = field; this.refresh(); }
+    isGroupRow(row) { return typeof this.view[row] === 'object'; }
+    groupHeader(row) { return this.view[row]; }
+
+    // -- rows
+    rowCount() { return this.view.length; }
+    rowCountUnfiltered() { return this.storeLength; }
+    rowIsLoaded(row) { return row >= 0 && row < this.view.length; }
+    rowMetadata(row) {
+      return this.isGroupRow(row)
+        ? { cssClasses: 'group-row', focusable: false, selectable: false, formatter: groupFormatter, columns: { 0: { colspan: '*' } } }
+        : null;
+    }
+    rowData(row) { return this.isGroupRow(row) ? { ...this.view[row] } : this.rowDataAsDict(row); }
+    rowDataAsDict(row) {
+      const i = this.view[row];
+      return typeof i === 'number' ? Object.fromEntries(this.fields.map(f => [f, this.cols[f][i]])) : undefined;
+    }
+    rowDataAsArray(row, colNames = this.fields) { const i = this.view[row]; return colNames.map(f => this.cols[f][i]); }
+    getRowProps() { return undefined; }
+    setRowProps() { }
+
+    // -- values
+    storeIndex(row) { const i = this.view[row]; return typeof i === 'number' ? i : -1; }
+    getValueByColName(row, name) { const i = this.storeIndex(row); return i < 0 ? undefined : this.cols[name]?.[i]; }
+    setValueByColName(row, name, value) { const i = this.storeIndex(row); if (i >= 0) { this.cols[name][i] = value; } }
+    getValueByColObject(row, column) { return this.getValueByColName(row, column.field); }
+    setValueByColObject(row, column, value) { this.setValueByColName(row, column.field, value); }
+    colNameFromIndex(colIndex) { return this.fields[colIndex]; }
+    getValue(row, col) { return this.getValueByColName(row, typeof col === 'number' ? this.fields[col] : col); }
+    setValue(row, col, value) { this.setValueByColName(row, typeof col === 'number' ? this.fields[col] : col, value); }
+    getValueByColIndex(row, col) { return this.getValue(row, col); }
+    setValueByColIndex(row, col, value) { this.setValue(row, col, value); }
+
+    // -- adds and removes (new rows go to the end of the store and of the view)
+    newRow() { return Object.fromEntries(this.fields.map(f => [f, f === 'salary' ? 0 : f === 'active' ? false : ''])); }
+    rowAdd(row) { return this.rowsAdd([row]); }
+    rowsAdd(rows) {
+      rows.forEach(r => this.fields.forEach(f => this.cols[f].push(r[f])));
+      const prevCount = this.view.length;
+      for (let i = this.storeLength - rows.length; i < this.storeLength; i++) { this.view.push(i); }
+      this.version++;
+      this.keyIndex = null;
+      this.onRowCountChanged.notify({ previous: prevCount, current: this.view.length });
+      return this.view.length - 1;
+    }
+    rowsRemove() { throw new Error('this example store does not remove rows'); }
+    cloneRow(row) { return typeof row === 'number' ? this.rowDataAsDict(row) : { ...row }; }
+    rowsDifferent(a, b, colNames = this.fields) {
+      const ra = typeof a === 'number' ? this.rowDataAsDict(a) : a;
+      const rb = typeof b === 'number' ? this.rowDataAsDict(b) : b;
+      return colNames.some(f => ra?.[f] !== rb?.[f]);
+    }
+    findValue(value, col, startRow = 0) {
+      for (let row = startRow; row < this.view.length; row++) { if (this.getValue(row, col) === value) { return row; } }
+      return -1;
+    }
+
+    // -- row keys: the store index for data rows, 'group:<name>' for headers
+    rowKey(row) { const i = this.view[row]; return typeof i === 'number' ? i : `group:${i?.group}`; }
+    rowIndexFromKey(key) {
+      if (!this.keyIndex) {
+        this.keyIndex = new Map();
+        this.view.forEach((_, row) => this.keyIndex.set(this.rowKey(row), row));
+      }
+      return this.keyIndex.get(key);
+    }
+    rowDataFromKey(key) {
+      return typeof key === 'number' && key < this.storeLength ? Object.fromEntries(this.fields.map(f => [f, this.cols[f][key]])) : undefined;
+    }
+    keyVersion() { return 0; } // store indexes are never renumbered here: this store does not remove rows
+    mapRowsToKeys(rows) { return rows.map(row => this.rowKey(row)); }
+    mapKeysToRows(keys) { return keys.map(key => this.rowIndexFromKey(key)).filter(row => row !== undefined); }
+  }
+
+  // DataProvider-convention formatters: values come from the provider, not from a row object
+  const groupFormatter = Slick.markDPFormatter((row, cell, value, columnDef, grid, dataProvider) => {
+    const header = dataProvider.groupHeader(row);
+    return `${header.group} (${header.count})`;
+  });
+  const salaryFormatter = Slick.markDPFormatter((row, cell, value, columnDef, grid, dataProvider, hasRow) => {
+    if (!hasRow || value === undefined || value === '') {
+      return '';
+    }
+    const active = dataProvider.getValueByColName(row, 'active');
+    const text = Number(value).toLocaleString('en-AU', { style: 'currency', currency: 'AUD', maximumFractionDigits: 0 });
+    return active ? text : `<span style="color:#999">${text}</span>`;
+  });
+
+  const depts = ['Engineering', 'Finance', 'Operations', 'Sales'];
+  var provider = new ColumnStoreProvider(['name', 'dept', 'salary', 'active']);
+  const firstNames = ['Alex', 'Billie', 'Casey', 'Drew', 'Emery', 'Frankie', 'Gale', 'Harper', 'Indy', 'Jules'];
+  for (let i = 0; i < 40; i++) {
+    provider.cols.name.push(`${firstNames[i % 10]} ${String.fromCharCode(65 + Math.floor(i / 10))}.`);
+    provider.cols.dept.push(depts[(i * 7) % 4]);
+    provider.cols.salary.push(60000 + ((i * 7919) % 50) * 1000);
+    provider.cols.active.push(i % 5 !== 0);
+  }
+  provider.refresh();
+
+  const checkboxSelector = new Slick.CheckboxSelectColumn({
+    cssClass: 'slick-cell-checkboxsel',
+    selectableOverride: (row) => !provider.isGroupRow(row),
+  });
+  const columns = [
+    checkboxSelector.getColumnDefinition(),
+    { id: 'name', name: 'Name', field: 'name', width: 170, sortable: true, editor: Slick.Editors.Text },
+    { id: 'dept', name: 'Department', field: 'dept', width: 140, sortable: true, editor: Slick.Editors.Text },
+    { id: 'salary', name: 'Salary', field: 'salary', width: 130, sortable: true, cssClass: 'cell-salary', formatter: salaryFormatter, editor: Slick.Editors.Integer },
+    { id: 'active', name: 'Active', field: 'active', width: 80, sortable: true, formatter: Slick.Formatters.Checkmark, editor: Slick.Editors.Checkbox },
+  ];
+  const options = {
+    dataProvider: provider,
+    editable: true,
+    enableAddRow: true,
+    enableCellNavigation: true,
+    asyncEditorLoading: false,
+    autoEdit: false,
+    multiSelect: true,
+    logDeprecatedMethods: true,
+  };
+
+  var grid = new Slick.Grid('#myGrid', provider, columns, options);
+  grid.setSelectionModel(new Slick.RowSelectionModel({ selectActiveRow: false }));
+  grid.registerPlugin(checkboxSelector);
+
+  // the provider's view events drive the grid, as a DataView's do
+  provider.onRowCountChanged.subscribe(() => { grid.updateRowCount(); grid.render(); });
+  provider.onRowsChanged.subscribe(() => { grid.invalidate(); });
+
+  // keep the checked rows on their data through sort, filter and grouping; rows hidden by the filter stay checked
+  var selection = new Slick.RowKeySelection(grid, { preserveHidden: true, preserveHiddenOnSelectionChange: true });
+  selection.onSelectedRowKeysChanged.subscribe((e, args) => {
+    document.querySelector('#selectedKeys').textContent = args.keys.slice().sort((a, b) => a - b).join(', ') || '(none)';
+  });
+  document.querySelector('#selectedKeys').textContent = '(none)';
+
+  grid.onSort.subscribe((e, args) => provider.sort(args.sortCol.field, args.sortAsc));
+
+  // the add-new row: add the row to the provider, then the grid applies the edit to it
+  grid.onAutoAddNewRow.subscribe((e, args) => {
+    args.provider.rowAdd(args.provider.newRow());
+  });
+  grid.onAfterAutoAddNewRow.subscribe((e, args) => log(`added row ${args.row} (key ${provider.rowKey(args.row)})`));
+
+  grid.onCellChange.subscribe((e, args) => {
+    const field = grid.getColumns()[args.cell].field;
+    log(`key ${provider.rowKey(args.row)} ${field}: ${JSON.stringify(args.prevSerializedValue)} -> ${JSON.stringify(args.serializedValue)}`);
+    grid.invalidateRow(args.row);
+    grid.render();
+  });
+
+  document.querySelector('#filter').addEventListener('input', (e) => provider.filter(e.target.value));
+  document.querySelector('#group').addEventListener('change', (e) => provider.groupBy(e.target.checked ? 'dept' : null));
+
+  function log(text) {
+    const el = document.querySelector('#log');
+    el.textContent = `${text}\n${el.textContent}`;
+  }
+</script>
+</body>
+</html>

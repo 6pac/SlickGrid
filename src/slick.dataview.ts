@@ -727,18 +727,22 @@ export class SlickDataView<TData extends SlickDataItem = any> implements CustomD
     return this.items.length;
   }
 
+  /** Read a field of the underlying item at index `i`, before filtering and paging. */
   getValueByColNameUnfiltered(i: number, colName: string) {
     return this.items[i]?.[colName as keyof TData];
   }
 
+  /** Write a field of the underlying item at index `i`, before filtering and paging; the view is not refreshed. */
   setValueByColNameUnfiltered(i: number, colName: string, value: any) {
     this.items[i][colName as keyof TData] = value;
   }
 
+  /** The underlying item at index `i`, before filtering and paging. */
   getRowUnfiltered(i: number) {
     return this.items[i];
   }
 
+  /** The underlying item at index `i` as a key/value object, before filtering and paging. */
   rowDataAsDictUnfiltered(i: number) {
     return this.items[i];
   }
@@ -748,6 +752,7 @@ export class SlickDataView<TData extends SlickDataItem = any> implements CustomD
     this.updateItem(item[this.idProperty as keyof TData] as DataIdType, item);
   }
 
+  /** Whether underlying index `i` exists and holds an item, before filtering and paging. */
   rowIsLoadedUnfiltered(i: number) {
     return i >= 0 && i < this.items.length && this.items[i] !== undefined;
   }

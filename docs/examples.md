@@ -60,6 +60,9 @@ Browse the runnable examples below. Each example opens in a new tab. This reposi
 
 ## Data-Centric
 - <a href="http://6pac.github.io/SlickGrid/examples/example-totals-via-data-provider.html" target="_blank" rel="noopener noreferrer">Implementing a totals row via a data provider</a>
+- <a href="http://6pac.github.io/SlickGrid/examples/example-data-provider-indexed.html" target="_blank" rel="noopener noreferrer">Custom index-keyed data provider: column store, group rows, key-based selection</a>
+- <a href="http://6pac.github.io/SlickGrid/examples/example-data-provider-lazy.html" target="_blank" rel="noopener noreferrer">Lazy-loading data provider (rowIsLoaded, placeholder formatter)</a>
+- <a href="http://6pac.github.io/SlickGrid/examples/example-data-provider-conventions.html" target="_blank" rel="noopener noreferrer">Formatter and editor conventions, with deprecation logging</a>
 - <a href="http://6pac.github.io/SlickGrid/examples/example-footer-totals.html" target="_blank" rel="noopener noreferrer">Footer row: totals, pinned columns and cell lifecycle events</a>
 - (most comprehensive) <a href="http://6pac.github.io/SlickGrid/examples/example4-model.html" target="_blank" rel="noopener noreferrer">Using a filtered data view to drive the grid</a>
 - <a href="http://6pac.github.io/SlickGrid/examples/example-optimizing-dataview.html" target="_blank" rel="noopener noreferrer">Optimizing DataView for 500’000 rows</a>

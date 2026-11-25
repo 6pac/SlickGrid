@@ -25,6 +25,8 @@ const grid = new SlickGrid('#myGrid', data, columns, options);
 
 `SlickDataView` is a ready-made provider that adds sorting, filtering, paging, and grouping. It implements the same contract, so the grid treats it like any other provider.
 
+Whatever you pass, the grid wraps it in a [data provider](/in-depth/data-provider), the uniform row API that formatters, editors and plugins read through. You can also supply your own provider with the `dataProvider` option.
+
 ### The provider contract
 
 A custom provider is an object that matches the `CustomDataView` interface:
@@ -256,6 +258,7 @@ The [DataView chapter](/in-depth/dataview) covers `setItems`, `setFilter`, sorti
 
 ## See also
 
+- [Data providers](/in-depth/data-provider) — the uniform row API behind every source, your own providers, and the DataProvider convention for formatters and editors.
 - [DataView](/in-depth/dataview) — sorting, filtering, paging, and grouping on the same contract.
 - [Formatters](/in-depth/formatters) and [Cell editors](/in-depth/custom-editors) — the functions you plug in through metadata overrides.
 - [Selection models](/in-depth/selection) — how `selectable` interacts with selection.

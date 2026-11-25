@@ -255,7 +255,7 @@ describe('SlickGrid formatter dual dispatch', () => {
       expect(messages[0]).toContain('Slick.markDPFormatter(sharedFormatter)');
       expect(messages[0]).toContain('Before:');
       expect(messages[0]).toContain('usesDataProvider = false');
-      expect(messages[0]).toContain('docs/grid-functionality/data-provider.md');
+      expect(messages[0]).toContain('docs/in-depth/data-provider.md');
       expect(messages[1]).toContain("column 'size'");
     });
 

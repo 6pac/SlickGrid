@@ -101,6 +101,18 @@ describe('SlickCheckboxSelectColumn with data providers', () => {
     expect(g.getSelectedRows().sort()).toEqual([0, 2]);
   });
 
+  it('passes the view row to a row-based selectableOverride when the selection changes', () => {
+    const provider = flexProvider(4);
+    const { grid: g } = setup(provider, { dataProvider: provider, multiSelect: true }, {
+      selectableOverride: (row: number) => row !== 0,
+    });
+
+    g.setSelectedRows([1, 2]);
+    expect(g.getSelectedRows().sort()).toEqual([1, 2]);
+    g.setSelectedRows([0, 3]);
+    expect(g.getSelectedRows()).toEqual([3]);
+  });
+
   it('keeps checked rows on their data through a provider sort with SlickRowKeySelection', () => {
     const provider = flexProvider(5);
     const { grid: g, cellClick } = setup(provider, { dataProvider: provider, multiSelect: true });

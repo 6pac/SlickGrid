@@ -425,7 +425,7 @@ describe('SlickGrid editor dual dispatch', () => {
       expect(messages[0]).toContain('add static usesDataProvider = true (or RecordingEditor.usesDataProvider = true)');
       expect(messages[0]).toContain('After: static usesDataProvider = true;');
       expect(messages[0]).toContain('set static usesDataProvider = false');
-      expect(messages[0]).toContain('See docs/grid-functionality/data-provider.md#migrating-item-convention-code');
+      expect(messages[0]).toContain('See docs/in-depth/data-provider.md#migrating-item-convention-code');
       expect(messages[1]).toContain("column 'size'");
     });
 

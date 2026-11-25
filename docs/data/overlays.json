@@ -84,8 +84,14 @@
   "grid:evt-onAddNewRow": {
     "notes": "Fires when the user commits an edit on the extra add-new row below the data. The event carries the new item and its column so a handler can add it to the data."
   },
+  "grid:evt-onAfterAutoAddNewRow": {
+    "notes": "Fires after an edit on the add-new row is applied. `row` is the new row when an `onAutoAddNewRow` handler added it; it is undefined when the edit went to a new item through `onAddNewRow`. See [Data providers](/in-depth/data-provider#_3-add-rows-from-the-add-new-row)."
+  },
   "grid:evt-onAfterSetColumns": {
     "notes": "Fires from `setColumns()` after the new columns are applied and the headers and rows are rebuilt."
+  },
+  "grid:evt-onAutoAddNewRow": {
+    "notes": "Fires first when the user commits an edit on the add-new row, with the column and the grid's data provider. A handler can add the row to the provider; the edit is then applied to it as a normal cell edit. When no handler adds a row, the grid builds an item with `provider.newRow()` and fires `onAddNewRow` as before."
   },
   "grid:evt-onAutosizeColumns": {
     "notes": "Fires from `reRenderColumns()` after the grid reapplies the column header widths."

@@ -4,6 +4,7 @@ Topic-by-topic guides. Each teaches one capability in full, then links into the 
 
 ## Data
 - [Providing data to the grid](/in-depth/providing-data)
+- [Data providers](/in-depth/data-provider)
 - [DataView](/in-depth/dataview)
 - [Sorting](/in-depth/sorting)
 - [Filtering & paging](/in-depth/filtering-paging)

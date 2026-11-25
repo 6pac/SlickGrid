@@ -69,6 +69,7 @@ export default defineConfig({
           text: 'In-depth',
           items: [
             { text: 'Providing data', link: '/in-depth/providing-data' },
+            { text: 'Data providers', link: '/in-depth/data-provider' },
             { text: 'DataView', link: '/in-depth/dataview' },
             { text: 'Sorting', link: '/in-depth/sorting' },
             { text: 'Filtering & paging', link: '/in-depth/filtering-paging' },

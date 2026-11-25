@@ -134,7 +134,7 @@ const SlickBaseDataProvider = IIFE_ONLY ? Slick.BaseDataProvider : SlickBaseData
 const SlickDictDataProvider = IIFE_ONLY ? Slick.DictProvider : SlickDictDataProvider_;
 const markDPFormatter = IIFE_ONLY ? Slick.markDPFormatter : markDPFormatter_;
 
-const DEPRECATION_DOCS = 'docs/grid-functionality/data-provider.md#migrating-item-convention-code';
+const DEPRECATION_DOCS = 'docs/in-depth/data-provider.md#migrating-item-convention-code';
 const GridAutosizeColsMode = IIFE_ONLY ? Slick.GridAutosizeColsMode : GridAutosizeColsMode_;
 const RowSelectionMode = IIFE_ONLY ? Slick.RowSelectionMode : RowSelectionMode_;
 const ValueFilterMode = IIFE_ONLY ? Slick.ValueFilterMode : ValueFilterMode_;
