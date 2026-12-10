@@ -3701,12 +3701,13 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   * @param {String} field Column field name.
   */
   getCellValue(i: number, field: string): TData[keyof TData] {
-    const item = this.getDataItem(i) as TData;
-    if (Array.isArray(this.data)) {
-      return item?.[field as keyof TData] as TData[keyof TData];
+    if (!Array.isArray(this.data)) {
+      const dataView = this.data as CustomDataView<TData>;
+      if (dataView.getCellValue) {
+        return dataView.getCellValue(i, field) as TData[keyof TData];
+      }
     }
-    const dataView = this.data as CustomDataView<TData>;
-    return (dataView.getCellValue ? dataView.getCellValue(i, field) : item?.[field as keyof TData]) as TData[keyof TData];
+    return (this.getDataItem(i) as TData)?.[field as keyof TData] as TData[keyof TData];
   }
 
   /** Are we using a DataView? */
