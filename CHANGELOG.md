@@ -3,6 +3,20 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [6.1.0](https://github.com/6pac/SlickGrid/compare/6.0.0...6.1.0) (2026-12-10)
+
+### Bug Fixes
+
+* move v6 migration guide to Migration guides and fix examples ([#1348](https://github.com/6pac/SlickGrid/issues/1348)) ([2d92685](https://github.com/6pac/SlickGrid/commit/2d92685f54e1fcd9741337ac257266fd70f62a09)), references [#hash](https://github.com/6pac/SlickGrid/issues/hash) [reference/grid#m-updateColumns](https://github.com/reference/grid/issues/m-updateColumns) [#m-updatecolumns](https://github.com/6pac/SlickGrid/issues/m-updatecolumns)
+
+### Features
+
+* **common:** add sticky headers to `autoHeight` grids ([#1351](https://github.com/6pac/SlickGrid/issues/1351)) ([86d287b](https://github.com/6pac/SlickGrid/commit/86d287b77d67c9eab50159f95b464379569ddb96))
+
+### Performance Improvements
+
+* reuse rowspan hosts during vertical scrolling ([#1349](https://github.com/6pac/SlickGrid/issues/1349)) ([523891c](https://github.com/6pac/SlickGrid/commit/523891c29cd8fb74b881653b5576b3dc9416a1b0))
+
 # [6.0.0](https://github.com/6pac/SlickGrid/compare/5.20.2...6.0.0) (2026-11-10)
 
 * feat(grid)!: sample 200 autosize rows by default and type autosize modes (#1328) ([2293efc](https://github.com/6pac/SlickGrid/commit/2293efcdd04f6c3d4465ad126f54de3dcadb672f)), closes [#1328](https://github.com/6pac/SlickGrid/issues/1328)
