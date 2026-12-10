@@ -22,6 +22,7 @@ describe('CellMenu Plugin', () => {
     getUID: vi.fn(() => 'test-grid'),
     onClick: new SlickEvent(),
     onScroll: new SlickEvent(),
+    onKeyDown: new SlickEvent(),
   } as unknown as SlickGrid;
   let plugin: SlickCellMenu;
 

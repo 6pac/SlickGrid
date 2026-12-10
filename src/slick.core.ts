@@ -755,6 +755,103 @@ export class BindingEventService {
 }
 
 export class Utils {
+  /** Give a keyboard-opened menu the same cell anchor as a pointer-opened menu. */
+  static createKeyboardCellMenuEvent(
+    grid: SlickGrid, event: SlickEventData, row: number, cell: number, allowEnter = false
+  ): MouseEvent | undefined {
+    const shortcut = event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10');
+    if ((!shortcut && !(allowEnter && event.key === 'Enter' && !event.shiftKey)) ||
+        event.altKey || event.ctrlKey || event.metaKey || grid.getEditorLock().isActive()) {
+      return;
+    }
+    const node = grid.getCellNode(row, cell);
+    if (!node || (event.target && event.target !== node && node.contains(event.target))) {
+      return;
+    }
+    const { left, bottom } = node.getBoundingClientRect();
+    const menuEvent = new MouseEvent('contextmenu', { clientX: left, clientY: bottom, cancelable: true });
+    Object.defineProperty(menuEvent, 'target', { value: node });
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    return menuEvent;
+  }
+
+  /** Enable keyboard interaction on a menu opened from a grid cell or another menu. */
+  static focusCellMenu(
+    menu: HTMLElement,
+    origin: { grid: SlickGrid; row: number; cell: number },
+    close: (event: SlickEventData) => void,
+    parentItem?: HTMLElement,
+  ): void {
+    const items = Array.from(menu.querySelectorAll<HTMLElement>(
+      '[role="menuitem"]:not([aria-disabled="true"]):not([aria-hidden="true"])'
+    ));
+    const doc = menu.ownerDocument;
+    const restoreCellFocus = () => {
+      if (doc.activeElement === doc.body) {
+        origin.grid.getCellNode(origin.row, origin.cell)?.focus({ preventScroll: true });
+      }
+    };
+    for (const item of items) {
+      item.tabIndex = -1;
+    }
+    menu.tabIndex = -1;
+    menu.addEventListener('keydown', (event) => {
+      const active = doc.activeElement as HTMLElement;
+      const index = items.indexOf(active);
+      let next: HTMLElement | undefined;
+      switch (event.key) {
+        case 'ArrowDown':
+          next = items[(index + 1) % items.length];
+          break;
+        case 'ArrowUp':
+          next = index <= 0 ? items.at(-1) : items[index - 1];
+          break;
+        case 'Home':
+          next = items[0];
+          break;
+        case 'End':
+          next = items.at(-1);
+          break;
+        case 'ArrowRight':
+          if (index < 0 || !active.hasAttribute('aria-haspopup')) {
+            return;
+          }
+          active.click();
+          break;
+        case 'Enter':
+        case ' ':
+          if (index < 0) {
+            return; // preserve native activation on the close button
+          }
+          active.click();
+          restoreCellFocus();
+          break;
+        case 'ArrowLeft':
+          if (!parentItem) {
+            return;
+          }
+          menu.remove();
+          parentItem.focus({ preventScroll: true });
+          break;
+        case 'Escape':
+        case 'Tab':
+          close(new SlickEventData(event));
+          restoreCellFocus();
+          if (event.key === 'Tab') {
+            return; // continue native tab navigation from the grid cell
+          }
+          break;
+        default:
+          return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      next?.focus();
+    });
+    (items[0] ?? menu).focus({ preventScroll: true });
+  }
+
   // jQuery's extend
   private static getProto = Object.getPrototypeOf;
   private static class2type: any = {};

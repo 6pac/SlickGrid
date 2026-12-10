@@ -717,10 +717,19 @@ describe('SlickCheckboxSelectColumn', () => {
       expect(event.stopImmediatePropagation).toHaveBeenCalled();
     });
 
-    it('ignores keys other than Space and Space on other columns', () => {
+    it('toggles a row using Enter on the selector cell', () => {
       plugin.init(gridStub);
       const setRows = vi.spyOn(gridStub, 'setSelectedRows');
-      const enter = Object.assign(new SlickEventData(), { which: 13, preventDefault: vi.fn() });
+      const event = Object.assign(new SlickEventData(), { which: 13, preventDefault: vi.fn(), stopImmediatePropagation: vi.fn() });
+      gridStub.onKeyDown.notify({ cell: 0, row: 1 } as any, event);
+      expect(setRows).toHaveBeenCalledWith([1], 'click.toggle');
+      expect(event.preventDefault).toHaveBeenCalled();
+    });
+
+    it('ignores unrelated keys and Space on other columns', () => {
+      plugin.init(gridStub);
+      const setRows = vi.spyOn(gridStub, 'setSelectedRows');
+      const enter = Object.assign(new SlickEventData(), { which: 65, preventDefault: vi.fn() });
       const space = Object.assign(new SlickEventData(), { which: 32, preventDefault: vi.fn() });
 
       gridStub.onKeyDown.notify({ cell: 0, row: 1 } as any, enter);

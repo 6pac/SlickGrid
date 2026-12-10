@@ -38,6 +38,7 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
     hideInFilterHeaderRow: true
   };
   protected _isSelectAllChecked = false;
+  protected _isSelectAllPartial = false;
   protected _bindingEventService: BindingEventService_;
   protected headerClickHandler = this.handleHeaderClick.bind(this); // same reference to unsubscribe it again
 
@@ -114,7 +115,7 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
           selectAllContainerElm.style.display = 'flex';
           const selectAllInputElm = selectAllContainerElm.querySelector<HTMLInputElement>('input[type="checkbox"]');
           if (selectAllInputElm) {
-            selectAllInputElm.checked = this._isSelectAllChecked;
+            this.setSelectAllState(selectAllInputElm);
           }
         }
       } else {
@@ -137,13 +138,13 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
   protected handleSelectedRowsChanged() {
     const selectedRows = this._grid.getSelectedRows();
     const lookup: any = {};
-    let row = 0, i = 0, k = 0;
+    let row = 0, i = 0;
     let disabledCount = 0;
-    if (typeof this._selectableOverride === 'function') {
-      for (k = 0; k < this._grid.getDataLength(); k++) {
-        // If we are allowed to select the row
+    const dataLength = this._grid.getDataLength();
+    if (this._isUsingDataView || this._selectableOverride) {
+      for (let k = 0; k < dataLength; k++) {
         const dataItem = this._grid.getDataItem(k);
-        if (!this.checkSelectableOverride(i, dataItem, this._grid)) {
+        if (dataItem?.__group || dataItem?.__groupTotals || !this.checkSelectableOverride(k, dataItem, this._grid)) {
           disabledCount++;
         }
       }
@@ -155,7 +156,7 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
 
       // If we are allowed to select the row
       const rowItem = this._grid.getDataItem(row);
-      if (this.checkSelectableOverride(i, rowItem, this._grid)) {
+      if (this.checkSelectableOverride(row, rowItem, this._grid)) {
         lookup[row] = true;
         if (lookup[row] !== this._selectedRowsLookup[row]) {
           this._grid.invalidateRow(row);
@@ -175,7 +176,8 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
     }
     this._selectedRowsLookup = lookup;
     this._grid.render();
-    this._isSelectAllChecked = (selectedRows?.length ?? 0) + disabledCount >= this._grid.getDataLength();
+    const selectedCount = Object.keys(lookup).length;
+    this.updateSelectAllState(selectedCount, dataLength - disabledCount);
 
     if (!this._isUsingDataView || !this._options.applySelectOnAllPages) {
       if (!this._options.hideInColumnTitleRow && !this._options.hideSelectAllCheckbox) {
@@ -184,7 +186,7 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
       if (!this._options.hideInFilterHeaderRow) {
         const selectAllElm = this._headerRowNode?.querySelector<HTMLInputElement>(`#header-filter-selector${this._selectAll_UID}`);
         if (selectAllElm) {
-          selectAllElm.checked = this._isSelectAllChecked;
+          this.setSelectAllState(selectAllElm);
         }
       }
     }
@@ -218,7 +220,7 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
         }
       }
     }
-    this._isSelectAllChecked = (selectedIds && selectedIds.length) + disabledCount >= filteredItems.length;
+    this.updateSelectAllState(selectedIds.length, filteredItems.length - disabledCount);
 
     if (!this._options.hideInColumnTitleRow && !this._options.hideSelectAllCheckbox) {
       this.renderSelectAllCheckbox(this._isSelectAllChecked);
@@ -226,14 +228,14 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
     if (!this._options.hideInFilterHeaderRow) {
       const selectAllElm = this._headerRowNode?.querySelector<HTMLInputElement>(`#header-filter-selector${this._selectAll_UID}`);
       if (selectAllElm) {
-        selectAllElm.checked = this._isSelectAllChecked;
+        this.setSelectAllState(selectAllElm);
       }
     }
   }
 
   protected handleKeyDown(e: SlickEventData, args: any) {
-    if (e.which === 32) {
-      if (this._grid.getColumns()[args.cell].id === this._options.columnId) {
+    if (e.key === ' ' || e.key === 'Enter' || e.which === 32 || e.which === 13) {
+      if (this._grid.getColumns()[args.cell]?.id === this._options.columnId) {
         // if editing, try to commit
         if (!this._grid.getEditorLock().isActive() || this._grid.getEditorLock().commitCurrentEdit()) {
           this.toggleRowSelection(args.row);
@@ -404,9 +406,13 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
       if (args.column.field === 'sel') {
         Utils.emptyElement(args.node);
         const spanElm = Utils.createDomElement('span', { id: 'filter-checkbox-selectall-container', ariaChecked: 'false' });
-        spanElm.appendChild(
-          Utils.createDomElement('input', { type: 'checkbox', id: `header-filter-selector${this._selectAll_UID}`, ariaLabel: this._options.selectAllAriaLabel || this._options.toolTip || 'Select all rows' })
-        );
+        const checkbox = Utils.createDomElement('input', {
+          type: 'checkbox',
+          id: `header-filter-selector${this._selectAll_UID}`,
+          ariaLabel: this._options.selectAllAriaLabel || this._options.toolTip || 'Select all rows',
+        });
+        this.setSelectAllState(checkbox);
+        spanElm.appendChild(checkbox);
         spanElm.appendChild(
           Utils.createDomElement('label', { htmlFor: `header-filter-selector${this._selectAll_UID}` })
         );
@@ -438,12 +444,40 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
     return true;
   }
 
+  protected updateSelectAllState(selected: number, selectable: number) {
+    this._isSelectAllChecked = selectable > 0 && selected >= selectable;
+    this._isSelectAllPartial = selected > 0 && !this._isSelectAllChecked;
+  }
+
+  protected setSelectAllState(input: HTMLInputElement) {
+    input.checked = this._isSelectAllChecked;
+    input.indeterminate = this._isSelectAllPartial;
+    if (input.indeterminate) {
+      input.setAttribute('aria-checked', 'mixed');
+    } else {
+      input.removeAttribute('aria-checked');
+    }
+  }
+
   protected renderSelectAllCheckbox(isSelectAllChecked?: boolean) {
+    if (this._options.hideInColumnTitleRow || this._options.hideSelectAllCheckbox) {
+      return;
+    }
+    const id = `header-selector${this._selectAll_UID}`;
+    const restoreFocus = document.activeElement?.id === id;
+    const checkbox = this.createCheckboxElement(id, !!isSelectAllChecked);
+    const input = checkbox.querySelector('input');
+    if (input) {
+      this.setSelectAllState(input);
+    }
     this._grid.updateColumnHeader(
       this._options.columnId || '',
-      this.createCheckboxElement(`header-selector${this._selectAll_UID}`, !!isSelectAllChecked),
+      checkbox,
       this._options.toolTip
     );
+    if (restoreFocus && document.activeElement === document.body) {
+      input?.focus({ preventScroll: true });
+    }
   }
 
   /**

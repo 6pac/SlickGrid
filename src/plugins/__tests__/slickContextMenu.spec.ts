@@ -17,6 +17,7 @@ describe('ContextMenu Plugin', () => {
     getUID: vi.fn(() => 'test-grid'),
     onContextMenu: new SlickEvent(),
     onScroll: new SlickEvent(),
+    onKeyDown: new SlickEvent(),
   } as unknown as SlickGrid;
   let plugin: SlickContextMenu;
 
