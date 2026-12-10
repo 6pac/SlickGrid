@@ -12,7 +12,7 @@
 ## This is the 6pac SlickGrid repo
 
 This is the main 'base' SlickGrid repository.
-For a more fully assembled library with built-in features and framework support, take a look at [Slickgrid-Universal](https://github.com/ghiscoding/slickgrid-universal) which also has official wrappers for Angular, React, and Vue.
+For a more fully assembled library with built-in features and framework support, take a look at [Slickgrid-Universal](https://github.com/ghiscoding/slickgrid-universal) which also has official wrappers for Angular, React, Vue and Svelte.
 
 This repo builds on the legacy of the [mleibman/SlickGrid](https://github.com/mleibman/SlickGrid) original project, which stopped being updated in 2014.
 
