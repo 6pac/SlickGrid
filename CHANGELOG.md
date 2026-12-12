@@ -12,11 +12,11 @@ See [Conventional Commits](https://conventionalcommits.org) for commit guideline
 ### Features
 
 * **common:** add sticky headers to `autoHeight` grids ([#1351](https://github.com/6pac/SlickGrid/issues/1351)) ([86d287b](https://github.com/6pac/SlickGrid/commit/86d287b77d67c9eab50159f95b464379569ddb96))
-* avoid unecessary getDataItem calls inside getCellValue ([#1356](https://github.com/6pac/SlickGrid/pull/1356)) ([10b9943](10b9943c1d5641c9a136f4030a68bd2d0f1dae63))
 
 ### Performance Improvements
 
 * reuse rowspan hosts during vertical scrolling ([#1349](https://github.com/6pac/SlickGrid/issues/1349)) ([523891c](https://github.com/6pac/SlickGrid/commit/523891c29cd8fb74b881653b5576b3dc9416a1b0))
+* avoid unecessary getDataItem calls inside getCellValue ([#1356](https://github.com/6pac/SlickGrid/pull/1356)) ([10b9943](10b9943c1d5641c9a136f4030a68bd2d0f1dae63))
 
 # [6.0.0](https://github.com/6pac/SlickGrid/compare/5.20.2...6.0.0) (2026-11-10)
 
