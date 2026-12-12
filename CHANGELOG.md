@@ -7,11 +7,12 @@ See [Conventional Commits](https://conventionalcommits.org) for commit guideline
 
 ### Bug Fixes
 
-* move v6 migration guide to Migration guides and fix examples ([#1348](https://github.com/6pac/SlickGrid/issues/1348)) ([2d92685](https://github.com/6pac/SlickGrid/commit/2d92685f54e1fcd9741337ac257266fd70f62a09)), references [#hash](https://github.com/6pac/SlickGrid/issues/hash) [reference/grid#m-updateColumns](https://github.com/reference/grid/issues/m-updateColumns) [#m-updatecolumns](https://github.com/6pac/SlickGrid/issues/m-updatecolumns)
+* move v6 migration guide to Migration guides and fix examples ([#1348](https://github.com/6pac/SlickGrid/issues/1348)) ([2d92685](https://github.com/6pac/SlickGrid/commit/2d92685f54e1fcd9741337ac257266fd70f62a09))
 
 ### Features
 
 * **common:** add sticky headers to `autoHeight` grids ([#1351](https://github.com/6pac/SlickGrid/issues/1351)) ([86d287b](https://github.com/6pac/SlickGrid/commit/86d287b77d67c9eab50159f95b464379569ddb96))
+* avoid unecessary getDataItem calls inside getCellValue ([#1356](https://github.com/6pac/SlickGrid/pull/1356)) ([10b9943](10b9943c1d5641c9a136f4030a68bd2d0f1dae63))
 
 ### Performance Improvements
 
