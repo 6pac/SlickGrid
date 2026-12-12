@@ -1919,7 +1919,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       if (!m.reorderable) {
         header.classList.add(this._options.unorderableColumnCssClass!);
       }
-      const colNameElm = Utils.createDomElement('span', { id: `${this.uid + m.id}-name`, className: 'slick-column-name' }, header);
+      const colNameElm = Utils.createDomElement('span', { id: `${this.uid}${encodeURIComponent(String(m.id))}-name`, className: 'slick-column-name' }, header);
       header.setAttribute('aria-labelledby', colNameElm.id);
       this.applyHtmlCode(colNameElm, m.name);
 
@@ -6037,7 +6037,9 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected removeRowFromCache(row: number): void {
     const cacheEntry = this.rowsCache[row];
     if (cacheEntry?.rowNode) {
-      if (this.activeCellNode && cacheEntry.rowNode.some((node) => node.contains(this._container.ownerDocument.activeElement))) {
+      const doc = this._container.ownerDocument;
+      const hadFocus = !!this.activeCellNode && cacheEntry.rowNode.some((node) => node.contains(doc.activeElement));
+      if (hadFocus) {
         this.restoreActiveCellFocus = true;
       }
       this.triggerEvent(this.onBeforeRemoveCachedRow, { row });
@@ -6045,6 +6047,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         this.queuePostProcessedRowForCleanup(cacheEntry, this.postProcessedRows[row], row);
       } else {
         cacheEntry.rowNode?.forEach((node: HTMLElement) => node.parentElement?.removeChild(node));
+      }
+      // keep keyboard focus in the grid until the active cell is rendered again, or reset
+      if (hadFocus && doc.activeElement === doc.body) {
+        (this.tabbingDirection === -1 ? this._focusSink : this._focusSink2).focus({ preventScroll: true });
       }
 
       delete this.rowsCache[row];
@@ -6912,7 +6918,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
       if (needToReselectCell) {
         this.activeCellNode = this.getCellNode(this.activeRow, this.activeCell);
-        if (this.restoreActiveCellFocus && this._container.ownerDocument.activeElement === this._container.ownerDocument.body) {
+        const focused = this._container.ownerDocument.activeElement;
+        if (this.restoreActiveCellFocus && (focused === this._container.ownerDocument.body || focused === this._focusSink || focused === this._focusSink2)) {
           this.setFocus();
         }
       }

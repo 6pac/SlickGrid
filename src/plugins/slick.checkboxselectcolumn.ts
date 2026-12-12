@@ -141,7 +141,9 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
     let row = 0, i = 0;
     let disabledCount = 0;
     const dataLength = this._grid.getDataLength();
-    if (this._isUsingDataView || this._selectableOverride) {
+    // only group rows and a selectableOverride make rows unselectable, so skip the scan of every row otherwise
+    const hasGroupRows = this._isUsingDataView && !!(this._grid.getData() as { getGrouping?: () => unknown[] }).getGrouping?.().length;
+    if (hasGroupRows || this._selectableOverride) {
       for (let k = 0; k < dataLength; k++) {
         const dataItem = this._grid.getDataItem(k);
         if (dataItem?.__group || dataItem?.__groupTotals || !this.checkSelectableOverride(k, dataItem, this._grid)) {
