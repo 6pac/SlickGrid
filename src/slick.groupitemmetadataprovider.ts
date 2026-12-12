@@ -83,7 +83,7 @@ export class SlickGroupItemMetadataProvider implements SlickPlugin {
     // 2. group toggle span
     containerElm.appendChild(Utils.createDomElement('span', {
       className: `${this._options.toggleCssClass} ${toggleClass}`,
-      ariaExpanded: String(!item.collapsed),
+      ariaHidden: 'true',
       style: { marginLeft: indentation }
     }));
 
@@ -143,7 +143,7 @@ export class SlickGroupItemMetadataProvider implements SlickPlugin {
 
   // TODO:  add -/+ handling
   protected handleGridKeyDown(e: SlickEventData) {
-    if (this._options.enableExpandCollapse && (e.which === keyCode.SPACE)) {
+    if (this._options.enableExpandCollapse && (e.key === ' ' || e.key === 'Enter' || e.which === keyCode.SPACE)) {
       const activeCell = this._grid.getActiveCell();
       if (activeCell) {
         const item = this._grid.getDataItem(activeCell.row);

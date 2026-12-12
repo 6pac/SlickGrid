@@ -384,7 +384,7 @@ describe('SlickGrid unified pinning', () => {
   });
 
   it('keeps docking wrappers presentational around the one semantic grid tree', () => {
-    createGrid({ pinning: { columns: { left: ['a'], right: ['d'] }, rows: { top: [0] } } });
+    createGrid({ pinning: { columns: { left: ['c'], right: ['d'] }, rows: { top: [0] } } });
 
     const headerRoot = container.querySelector<HTMLElement>('.slick-header-columns-root')!;
     const dockedRow = container.querySelector<HTMLElement>('.slick-docking-overlay .slick-row[data-row="0"]')!;
@@ -403,9 +403,11 @@ describe('SlickGrid unified pinning', () => {
     const cells = [...dockedRow.querySelectorAll<HTMLElement>('[role="gridcell"]')];
     expect(cells.length).toBeGreaterThan(0);
     expect(cells.every((cell) => !cell.hasAttribute('aria-hidden'))).toBe(true);
+    expect(headers.map((header) => header.dataset.id)).toEqual(['c', 'a', 'b', 'd']);
+    const expectedAriaIndexes = ['2', '3', '1', '4'];
     cells.forEach((cell) => {
-      const cellIndex = [...cell.classList].find((className) => /^l\d+$/.test(className))!;
-      expect(cell.getAttribute('aria-colindex')).toBe(`${Number(cellIndex.slice(1)) + 1}`);
+      const columnClass = [...cell.classList].find((className) => /^l\d+$/.test(className))!;
+      expect(cell.getAttribute('aria-colindex')).toBe(expectedAriaIndexes[Number(columnClass.slice(1))]);
     });
   });
 

@@ -19,12 +19,12 @@ describe('SlickGroupItemMetadataProvider', () => {
   it('formats expanded and collapsed groups with configured indentation and title', () => {
     const formatter = provider.getOptions().groupFormatter!;
     const expanded = formatter(0, 0, null, {} as any, group, grid) as DocumentFragment;
-    expect(expanded.querySelector('.slick-group-toggle')?.getAttribute('aria-expanded')).toBe('true');
+    expect(expanded.querySelector('.slick-group-toggle')?.getAttribute('aria-hidden')).toBe('true');
     expect((expanded.firstElementChild as HTMLElement).style.marginLeft).toBe('30px');
     expect(expanded.querySelector('.slick-group-title')?.textContent).toBe('Group');
     group.collapsed = true;
     const collapsed = formatter(0, 0, null, {} as any, group, grid) as DocumentFragment;
-    expect(collapsed.querySelector('.slick-group-toggle')?.getAttribute('aria-expanded')).toBe('false');
+    expect(collapsed.querySelector('.slick-group-toggle')?.getAttribute('aria-hidden')).toBe('true');
     provider.setOptions({ enableExpandCollapse: false });
     expect(formatter(0, 0, null, {} as any, group, grid)).toBe('Group');
   });

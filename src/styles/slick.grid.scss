@@ -252,6 +252,12 @@ classes should alter those!
   outline: none;
 }
 
+.slick-cell:focus-visible,
+.slick-resizable-handle:focus-visible {
+  outline: 2px solid Highlight;
+  outline-offset: -2px;
+}
+
 // Rows involved in a RowSpan (`.slick-row.slick-rowspan`, the host and the rows it covers)
 // are `top`-positioned and must keep `z-index: auto`: without a stacking context of their
 // own, the host's spanning cell (a `.slick-cell` at z-index 1) paints above the transformed

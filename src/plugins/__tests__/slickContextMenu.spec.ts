@@ -8,15 +8,17 @@ describe('ContextMenu Plugin', () => {
   const columns: Column[] = [{ id: 'name', field: 'name', name: 'Name' }];
   const grid = {
     getCellFromEvent: vi.fn(() => ({ cell: 0, row: 0 })),
+    getCellNode: vi.fn(() => document.body.querySelector('.slick-cell')),
     getColumns: vi.fn(() => columns),
     getDataItem: vi.fn(() => ({ name: 'Ada' })),
-    getEditorLock: vi.fn(() => ({ commitCurrentEdit: vi.fn(() => true) })),
+    getEditorLock: vi.fn(() => ({ commitCurrentEdit: vi.fn(() => true), isActive: vi.fn(() => false) })),
     getGridPosition: vi.fn(() => ({ top: 0, bottom: 0, left: 0, right: 0, width: 400 })),
     getOptions: vi.fn(() => ({})),
     getPubSubService: vi.fn(() => undefined),
     getUID: vi.fn(() => 'test-grid'),
     onContextMenu: new SlickEvent(),
     onScroll: new SlickEvent(),
+    onKeyDown: new SlickEvent(),
   } as unknown as SlickGrid;
   let plugin: SlickContextMenu;
 
@@ -57,6 +59,22 @@ describe('ContextMenu Plugin', () => {
     const menu = document.body.querySelector('.slick-context-menu.test-grid');
     expect(menu).not.toBeNull();
     expect(menu?.querySelector('.slick-context-menu-command-list')?.textContent).toContain('Edit');
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('opens and focuses the context menu for the ContextMenu key', () => {
+    const cell = document.createElement('div');
+    cell.className = 'slick-cell';
+    document.body.appendChild(cell);
+    plugin = new SlickContextMenu({ commandItems: [{ command: 'edit', title: 'Edit' }] });
+    plugin.init(grid);
+    const event = new KeyboardEvent('keydown', { key: 'ContextMenu', cancelable: true });
+
+    grid.onKeyDown.notify({ row: 0, cell: 0 } as any, event, grid);
+
+    const menu = document.body.querySelector('.slick-context-menu.test-grid');
+    expect(menu).not.toBeNull();
+    expect(document.activeElement).toBe(menu?.querySelector('[role="menuitem"]'));
     expect(event.defaultPrevented).toBe(true);
   });
 
