@@ -316,6 +316,7 @@ export function Resizable(options: ResizableOption) {
     }
     activePointerId = event.pointerId;
     if (event.isTrusted) {
+      /* v8 ignore next -- synthetic test events cannot be trusted by the browser. */
       resizeableHandleElement.setPointerCapture?.(event.pointerId);
     }
     ownerDocument.addEventListener('pointermove', pointerResizing);
