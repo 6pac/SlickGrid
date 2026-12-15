@@ -436,6 +436,50 @@ describe('Resizable class', () => {
     expect(rsz).toBeTruthy();
   });
 
+  it.each(['pointerup', 'pointercancel', 'destroy'])('batches pointer moves and handles %s before the next frame', (end) => {
+    const frames: FrameRequestCallback[] = [];
+    const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback) - 1);
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const calls: Array<number | string> = [];
+    const dispatch = (type: string, clientX: number, pointerId = 1) => {
+      const event = new PointerEvent(type, { clientX, pointerId, isPrimary: true });
+      (type === 'pointerdown' ? containerElement : document).dispatchEvent(event);
+    };
+    try {
+      rsz = Resizable({
+        resizeableElement: containerElement,
+        resizeableHandleElement: containerElement,
+        batchPointerMoves: true,
+        onResize: (event) => { calls.push((event as PointerEvent).clientX); },
+        onResizeEnd: () => { calls.push('end'); },
+      });
+      dispatch('pointerdown', 10);
+      dispatch('pointermove', 20);
+      dispatch('pointermove', 30);
+      dispatch('pointermove', 90, 2);
+      expect(frames).toHaveLength(1);
+      expect(calls).toEqual([]);
+      frames[0](0);
+      expect(calls).toEqual([30]);
+
+      dispatch('pointermove', 40);
+      dispatch('pointermove', 50);
+      if (end === 'destroy') {
+        rsz.destroy();
+      } else {
+        dispatch(end, 50);
+      }
+      expect(cancel).toHaveBeenCalledWith(1);
+      expect(calls).toEqual(end === 'destroy' ? [30] : [30, 50, 'end']);
+      dispatch('pointermove', 60);
+      expect(frames).toHaveLength(2);
+    } finally {
+      rsz?.destroy();
+      request.mockRestore();
+      cancel.mockRestore();
+    }
+  });
+
   it('should throw when instantiating without a valid handle resizeable element', () => {
     expect(() => Resizable({} as any)).toThrow('[Slick.Resizable] You did not provide a valid html element that will be used for the handle to resize.');
   });

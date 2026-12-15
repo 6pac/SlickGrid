@@ -2064,6 +2064,39 @@ describe('SlickGrid unified pinning', () => {
     expect(regions.right.style.width).toBe('80px');
   });
 
+  it.each([false, true])('scopes the live resize offset to right-pinned cells until release (rtl=%s)', (rtl) => {
+    const slickGrid = createGrid({
+      rtl,
+      autoScrollOnColumnResize: false,
+      syncColumnCellResize: true,
+      pinning: { columns: { left: ['a'], right: ['d'] }, rows: { top: [0], bottom: [2] } },
+    });
+    const internals = slickGrid as any;
+    internals.viewportW = 240;
+    Object.defineProperty(internals._viewportNode, 'clientWidth', { configurable: true, value: 240 });
+    Object.defineProperty(internals._dockingHorizontalScroller, 'clientWidth', { configurable: true, value: 240 });
+    for (const header of container.querySelectorAll('.slick-header-column')) {
+      Object.defineProperty(header, 'offsetWidth', { configurable: true, value: 80 });
+    }
+    internals.updateCanvasWidth(true);
+    const offset = '--slick-docking-row-right-offset';
+    const resizeStyle = internals.resizeRightOffsetRule.style;
+    const handle = slickGrid.getHeaderColumn('a')!.querySelector('.slick-resizable-handle')!;
+    handle.dispatchEvent(new MouseEvent('mousedown', { clientX: 100 }));
+    try {
+      for (const delta of [10, 20, 5]) {
+        document.body.dispatchEvent(new MouseEvent('mousemove', { clientX: 100 + (rtl ? -delta : delta) }));
+        expect(slickGrid.getColumns()[0].width).toBe(80 + delta);
+        expect(container.style.getPropertyValue(offset)).toBe(rtl ? '80px' : '-80px');
+        expect(resizeStyle.getPropertyValue(offset)).toBe(`${(rtl ? 1 : -1) * (80 + delta)}px`);
+      }
+    } finally {
+      document.body.dispatchEvent(new MouseEvent('mouseup'));
+    }
+    expect(resizeStyle.getPropertyValue(offset)).toBe('');
+    expect(container.style.getPropertyValue(offset)).toBe(rtl ? '85px' : '-85px');
+  });
+
   it('keeps sticky cell geometry synchronized during column resize', () => {
     const resizableStickyColumns = columns.map((column, index) => ({
       ...column,

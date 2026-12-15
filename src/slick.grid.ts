@@ -476,9 +476,9 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected _viewport!: HTMLDivElement[];
   protected _canvas!: HTMLDivElement[];
   protected _style?: HTMLStyleElement;
-  protected stylesheet?: { cssRules: Array<{ selectorText: string }> } | null;
-  protected columnCssRulesL?: Array<{ selectorText: string }>;
-  protected columnCssRulesR?: Array<{ selectorText: string }>;
+  protected stylesheet?: { cssRules: CSSStyleRule[] } | null;
+  protected columnCssRulesL?: CSSStyleRule[];
+  protected columnCssRulesR?: CSSStyleRule[];
   protected viewportH = 0;
   protected viewportW = 0;
   protected canvasWidth = 0;
@@ -623,6 +623,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected _hiddenParents: HTMLElement[] = [];
   protected oldProps: Array<Partial<CSSStyleDeclaration>> = [];
   protected columnResizeDragging = false;
+  protected resizeRightOffsetRule?: CSSStyleRule;
   /** Whether resizeCanvas currently owns an inline auto-height value on the grid container. */
   protected autoHeightContainerSizeApplied = false;
   /** Cached result for the per-cell docking-region branch in the renderer. */
@@ -2161,6 +2162,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     let autoScrollOffsetX = 0;
 
     this._bindingEventService.unbindAll('colresizes');
+    this.destroyAllInstances(this.slickResizableInstances);
     this.clearAutoScrollTimer();
     const children: HTMLElement[] = this.getHeaderChildren();
     const vc = this.getVisibleColumns();
@@ -2356,13 +2358,9 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
           }
         }
 
-        this.applyColumnHeaderWidths();
+        this.applyColumnHeaderWidths(children, vc);
         const usesStickyTransformPath = this.usesStickyColumnTransformPath();
-        if (this._options.syncColumnCellResize || usesStickyTransformPath) {
-          this.applyColumnWidths();
-        }
-
-        this.updateCanvasWidth();
+        this.updateCanvasWidth(undefined, this._options.syncColumnCellResize || usesStickyTransformPath);
         if (usesStickyTransformPath) {
           this.updateStickyColumnTransforms();
         }
@@ -2402,6 +2400,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
       this.slickResizableInstances.push(
         Resizable({
+          batchPointerMoves: true,
           resizeableElement: colElm as HTMLElement,
           resizeableHandleElement: resizeableHandle,
           onResizeStart: (e, resizeElms): boolean | void => {
@@ -3265,16 +3264,17 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    *
    * @returns
    */
-  protected applyColumnHeaderWidths(): void {
+  protected applyColumnHeaderWidths(resizeHeaders?: HTMLElement[], resizeColumns?: C[]): void {
     if (this.initialized) {
-      const vc = this.getVisibleColumns();
-      const headers = this.usesDockingChromeRegions()
+      const vc = resizeColumns ?? this.getVisibleColumns();
+      const headers = resizeHeaders ?? (this.usesDockingChromeRegions()
         ? this.getHeaderChildren()
-        : (this._headers.flatMap((header) => Array.from(header.children)) as HTMLElement[]);
+        : (this._headers.flatMap((header) => Array.from(header.children)) as HTMLElement[]));
       headers.forEach((h, columnIndex) => {
         const col = vc[columnIndex] || {};
         const width = (col.width || 0) - this.headerColumnWidthDiff;
-        if (Utils.width(h) !== width) {
+        // The grid owns the inline width during a drag, so it can avoid a layout read.
+        if (resizeHeaders ? h.style.width !== `${width}px` : Utils.width(h) !== width) {
           Utils.width(h, width);
         }
       });
@@ -3289,14 +3289,16 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * correctly within the grid canvas. It also updates the cumulative offset for center-band columns.
    */
   protected applyColumnWidths(): void {
-    let rule: any;
+    const start = this._options.rtl ? 'right' : 'left';
+    const end = this._options.rtl ? 'left' : 'right';
     const renderedWidths = this.getDockingRenderedWidths();
     const centerWidth = this.hasDockedColumns() ? renderedWidths.center : this.dockingLayout.centerWidth;
+    const usesStickyTransformPath = this.usesStickyColumnTransformPath();
     for (let i = 0; i < this.columns.length; i++) {
       if (this.columns[i]) {
         const w = this.columns[i].hidden ? 0 : this.columns[i].width || 0;
         const docked = this.dockingByColumn.get(i);
-        const useNaturalCenterPosition = this.usesStickyColumnTransformPath() && !this.columns[i].pinned;
+        const useNaturalCenterPosition = usesStickyTransformPath && !this.columns[i].pinned;
         const x = useNaturalCenterPosition ? docked?.naturalOffset || 0 : (this.columnPosLeft[i] ?? docked?.offset ?? 0);
         const rightEdge = x + w;
         const bandWidth =
@@ -3306,21 +3308,14 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
               ? renderedWidths.left
               : renderedWidths.right;
 
-        rule = this.getColumnCssRules(i);
-        if (this._options.rtl) {
-          if (rule.left) {
-            rule.left.style.right = `${x}px`;
-          }
-          if (rule.right) {
-            rule.right.style.left = `${bandWidth - rightEdge}px`;
-          }
-        } else {
-          if (rule.left) {
-            rule.left.style.left = `${x}px`;
-          }
-          if (rule.right) {
-            rule.right.style.right = `${bandWidth - rightEdge}px`;
-          }
+        const rule = this.getColumnCssRules(i);
+        const startOffset = `${x}px`;
+        const endOffset = `${bandWidth - rightEdge}px`;
+        if (rule.left && rule.left.style[start] !== startOffset) {
+          rule.left.style[start] = startOffset;
+        }
+        if (rule.right && rule.right.style[end] !== endOffset) {
+          rule.right.style[end] = endOffset;
         }
       }
     }
@@ -4919,7 +4914,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    *
    * @param {boolean} [forceColumnWidthsUpdate] - Whether to force an update of column widths.
    */
-  protected updateCanvasWidth(forceColumnWidthsUpdate?: boolean): void {
+  protected updateCanvasWidth(forceColumnWidthsUpdate?: boolean, syncCellWidths = false): void {
     const oldCanvasWidth = this.canvasWidth;
     const oldCanvasWidthL = this.canvasWidthL;
     const oldCanvasWidthR = this.canvasWidthR;
@@ -4968,22 +4963,21 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       }
     }
 
-    // Use the same test the docking scrollbar makes for itself, so the grid cannot reserve
-    // room for a horizontal scrollbar that the proxy has decided not to show. Content that
-    // exactly fills the viewport does not overflow it.
-    this.viewportHasHScroll = this.hasDockingHorizontalScroller()
-      ? (this.dockingLayout.contentWidth || this.canvasWidth) > this._viewportNode.clientWidth
-      : this.canvasWidth > this.getViewportInnerWidth();
-
     Utils.width(this._headerRowSpacerL, this.canvasWidth + (this.viewportHasVScroll ? this.scrollbarDimensions?.width || 0 : 0));
 
     if (this._options.createFooterRow) {
       Utils.width(this._footerRowSpacerL, this.canvasWidth + (this.viewportHasVScroll ? this.scrollbarDimensions?.width || 0 : 0));
     }
 
+    // Use the same viewport width as the proxy scrollbar. An exact fit does not overflow.
+    const dockingViewportWidth = this.hasDockingHorizontalScroller() ? this._viewportNode.clientWidth : undefined;
+    this.viewportHasHScroll = dockingViewportWidth !== undefined
+      ? (this.dockingLayout.contentWidth || this.canvasWidth) > dockingViewportWidth
+      : this.canvasWidth > this.getViewportInnerWidth();
+
     const reservedTrackBefore = this.dockingHorizontalScrollbarReserved;
-    this.updateDockingHorizontalScrollerDimensions();
-    this.updateDockingOverlayDimensions();
+    this.updateDockingHorizontalScrollerDimensions(syncCellWidths, dockingViewportWidth);
+    this.updateDockingOverlayDimensions(dockingViewportWidth);
 
     // The proxy track sits beside the viewport rather than inside it, so the viewport has to
     // give up its height when the track appears and take it back when it goes. Only
@@ -5002,8 +4996,11 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     // even when the rendered canvas width stays unchanged.
     if (widthChanged || forceColumnWidthsUpdate || (forceColumnWidthsUpdate !== false && this.hasDockedColumns())) {
       this.applyColumnWidths();
-      this.applyDockingToColumnChrome();
       this.applyDockingDimensionsToRows();
+      this.applyDockingToColumnChrome();
+    } else if (syncCellWidths) {
+      // Force-fit drags can change individual widths without changing the canvas width.
+      this.applyColumnWidths();
     }
   }
 
@@ -5086,6 +5083,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     /* v8 ignore else */
     if (sheet) {
       rules.forEach((rule) => sheet.insertRule(rule));
+      const index = sheet.insertRule(`.${this.uid} .slick-pinned-right-cells { }`);
+      this.resizeRightOffsetRule = sheet.cssRules[index] as CSSStyleRule;
 
       for (let i = 0; i < this.columns.length; i++) {
         if (this.columns[i]) {
@@ -5131,7 +5130,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * @param idx
    * @returns
    */
-  protected getColumnCssRules(idx: number): { left: { selectorText: string }; right: { selectorText: string } } {
+  protected getColumnCssRules(idx: number): { left?: CSSStyleRule; right?: CSSStyleRule } {
     let i: number;
     if (!this.stylesheet) {
       const sheets: any = (this._options.shadowRoot || document).styleSheets;
@@ -5182,6 +5181,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * clears the cached stylesheet reference.
    */
   protected removeCssRules(): void {
+    this.resizeRightOffsetRule = undefined;
     this._style?.remove();
     this.stylesheet = null;
   }
@@ -9652,26 +9652,26 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       return parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
     };
 
-    const measurements = entries.map(({ header, elements, isLeftEdge }) => {
+    const measurements = entries.map(({ header, elements, isLeftEdge, band, docking, usesStickyTransform }) => {
       const headerOuterWidth = header?.getBoundingClientRect().width || 0;
-      const horizontalBoxes = new Map<HTMLElement, number>();
-      elements.forEach((element) => {
-        if (element !== header) {
-          horizontalBoxes.set(element, horizontalBoxOf(element));
-        }
-      });
+      const measuredElements = elements.map((element) => ({
+        element,
+        horizontalBox: element === header ? 0 : horizontalBoxOf(element) || 0,
+        trailingStart:
+          band === 'right' && docking && !usesStickyTransform ? this.getTrailingDockedChromeInlineStart(element, docking) : undefined,
+      }));
       let separatorWidth = 0;
       if (header && isLeftEdge) {
         const style = getComputedStyle(header);
         separatorWidth = parseFloat(this._options.rtl ? style.borderLeftWidth : style.borderRightWidth) || 0;
       }
-      return { headerOuterWidth, horizontalBoxes, separatorWidth };
+      return { headerOuterWidth, measuredElements, separatorWidth };
     });
 
     // Pass 3 (writes only): widths and placement.
-    entries.forEach(({ column, index, docking, band, usesStickyTransform, header, elements }, position) => {
-      const { headerOuterWidth, horizontalBoxes, separatorWidth } = measurements[position];
-      elements.forEach((element) => {
+    entries.forEach(({ column, index, docking, band, usesStickyTransform, header }, position) => {
+      const { headerOuterWidth, measuredElements, separatorWidth } = measurements[position];
+      measuredElements.forEach(({ element, horizontalBox, trailingStart }) => {
         const isHeader = element === header;
         if (!isHeader) {
           // Header-row and footer cells get an explicit content-box width so their outer width
@@ -9680,9 +9680,9 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
           const isPinnedEdge =
             element.classList.contains('slick-column-pinned-left-edge') || element.classList.contains('slick-column-pinned-right-edge');
           element.style.boxSizing = isPinnedEdge ? 'border-box' : 'content-box';
-          element.style.width = `${Math.max(0, isPinnedEdge ? targetOuterWidth : targetOuterWidth - (horizontalBoxes.get(element) || 0))}px`;
+          element.style.width = `${Math.max(0, isPinnedEdge ? targetOuterWidth : targetOuterWidth - horizontalBox)}px`;
         }
-        this.placeDockedChromeElement(element, isHeader, index, docking, band, usesStickyTransform, separatorWidth);
+        this.placeDockedChromeElement(element, isHeader, index, docking, band, usesStickyTransform, separatorWidth, trailingStart);
       });
     });
   }
@@ -9723,7 +9723,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     docking: Pick<DockedColumn, 'band' | 'naturalOffset' | 'offset' | 'sticky' | 'width'> | undefined,
     band: ColumnDockingBand,
     usesStickyTransform: boolean,
-    separatorWidth: number
+    separatorWidth: number,
+    trailingStart?: number
   ): void {
     // A sticky column and a centre column both sit at their offset within the scrolling
     // band; a sticky one is then moved by its transform. Sticky and unpinned centre columns
@@ -9764,7 +9765,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     // axis; its parent layer is translated by -scrollLeft, so it stays at the trailing edge
     // in band order in either reading direction.
     element.style.position = 'absolute';
-    this.setInlinePosition(element, this.getTrailingDockedChromeInlineStart(element, docking), null);
+    this.setInlinePosition(element, trailingStart ?? this.getTrailingDockedChromeInlineStart(element, docking), null);
     element.style.order = docking.sticky ? '0' : '1';
     element.style.setProperty('--slick-docking-chrome-offset', '0px');
     element.style.transform = 'translateX(0px)';
@@ -10494,6 +10495,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       return indexes;
     }, []);
 
+    if (!stickyIndexes.length) {
+      return;
+    }
+
     for (const cacheEntry of Object.values(this.rowsCache)) {
       const rowNode = cacheEntry.rowNode?.[0];
       if (!rowNode) {
@@ -10889,7 +10894,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * layout height. The viewport clips its horizontal overflow and paints its
    * native scrollbar above the layer.
    */
-  protected updateDockingOverlayDimensions(): void {
+  protected updateDockingOverlayDimensions(viewportWidth?: number): void {
     if (!this._dockingOverlay || !this._viewportNode) {
       return;
     }
@@ -10898,7 +10903,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     this._dockingOverlay.style.insetInlineEnd = 'auto';
     this._dockingOverlay.style.left = '';
     this._dockingOverlay.style.right = '';
-    const overlayWidth = Math.max(this.canvasWidth, this.dockingLayout.contentWidth, this._viewportNode.clientWidth);
+    const overlayWidth = Math.max(this.canvasWidth, this.dockingLayout.contentWidth, viewportWidth ?? this._viewportNode.clientWidth);
     this._dockingOverlay.style.width = `${overlayWidth}px`;
     // The sticky overlay stays at the viewport top without adding layout height.
     // As a descendant of the scrollport, the native scrollbar paints above it.
@@ -10906,20 +10911,21 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   }
 
   /** Keep the single horizontal scrollbar aligned with the vertical body viewport. */
-  protected updateDockingHorizontalScrollerDimensions(): void {
+  protected updateDockingHorizontalScrollerDimensions(resizing = false, viewportWidth?: number): void {
     if (!this._dockingHorizontalScroller || !this._dockingHorizontalSpacer || !this._viewportNode) {
       return;
     }
     const scrollbarHeight = this.getDockingScrollbarHeight();
-    const viewportWidth = this._viewportNode.clientWidth;
-    const verticalScrollbarWidth = Math.max(0, this._viewportNode.offsetWidth - viewportWidth);
+    const clientWidth = viewportWidth ?? this._viewportNode.clientWidth;
+    const verticalScrollbarWidth = Math.max(0, this._viewportNode.offsetWidth - clientWidth);
     const contentWidth = this.dockingLayout.contentWidth || this.canvasWidth;
-    const hasHorizontalOverflow = contentWidth > viewportWidth;
-    this._dockingHorizontalScroller.style.width = `${viewportWidth}px`;
+    const hasHorizontalOverflow = contentWidth > clientWidth;
+    this._dockingHorizontalScroller.style.width = `${clientWidth}px`;
     this.dockingHorizontalScrollbarReserved = hasHorizontalOverflow && scrollbarHeight > 0;
     this._dockingHorizontalScroller.style.height = hasHorizontalOverflow ? `${scrollbarHeight}px` : '0px';
-    this._dockingHorizontalSpacer.style.width = `${Math.max(contentWidth, viewportWidth)}px`;
-    this._container.style.setProperty('--slick-docking-viewport-width', `${this._viewportNode.clientWidth}px`);
+    const scrollerWidth = this._dockingHorizontalScroller.clientWidth;
+    this._dockingHorizontalSpacer.style.width = `${Math.max(contentWidth, clientWidth)}px`;
+    this._container.style.setProperty('--slick-docking-viewport-width', `${clientWidth}px`);
     this._container.style.setProperty('--slick-docking-vertical-scrollbar-width', `${verticalScrollbarWidth}px`);
     this.syncDockingScrollOffsetVariable();
     // The trailing band sits at the right edge reading left to right and at the left edge
@@ -10927,14 +10933,19 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     // reading direction.
     const direction = this.getInlineDirection();
     this._container.style.setProperty('--slick-docking-direction', `${direction}`);
-    this._container.style.setProperty(
-      '--slick-docking-right-offset',
-      `${direction * (this._dockingHorizontalScroller.clientWidth - this.dockingLayout.contentWidth)}px`
-    );
-    this._container.style.setProperty(
-      '--slick-docking-row-right-offset',
-      `${direction * (this._dockingHorizontalScroller.clientWidth - this.getDockingRenderedWidth())}px`
-    );
+    const offsetProperty = '--slick-docking-row-right-offset';
+    const rowOffset = `${direction * (scrollerWidth - this.getDockingRenderedWidth())}px`;
+    const resizeStyle = this.resizeRightOffsetRule?.style;
+    // Trailing chrome has explicit positions. During a live resize only pinned row regions need this offset.
+    if (resizing && resizeStyle && this.dockingLayout.right.length) {
+      resizeStyle.setProperty(offsetProperty, rowOffset);
+    } else {
+      if (resizeStyle?.getPropertyValue(offsetProperty)) {
+        resizeStyle.removeProperty(offsetProperty);
+      }
+      this._container.style.setProperty('--slick-docking-right-offset', `${direction * (scrollerWidth - this.dockingLayout.contentWidth)}px`);
+      this._container.style.setProperty(offsetProperty, rowOffset);
+    }
   }
 
   /** Firefox/Linux may report zero for overlay scrollbar metrics. Keep the proxy track measurable. */

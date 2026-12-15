@@ -210,6 +210,10 @@ it returns `false` in that case and `true` once the columns are applied.
 
 The new `onHeaderKeyDown` event is typed `OnHeaderKeyDownEventArgs` and publishes `{ event, column, grid }`.
 
+During pointer-driven column resizing, SlickGrid uses the latest movement per animation frame. It
+applies any pending movement before firing the resize completion events, so the final width reflects
+the last movement even when the pointer is released before the next frame.
+
 `getTopPanels()` returns the one top panel this layout has; v5 returned a left and a right panel.
 
 Header, header-row, footer and cell events keep their argument shapes. `getGridPosition()` and
