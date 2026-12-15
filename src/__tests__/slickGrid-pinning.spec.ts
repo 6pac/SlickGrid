@@ -1460,7 +1460,7 @@ describe('SlickGrid unified pinning', () => {
 
   it('covers legacy resize calculations and column cache cleanup paths', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const slickGrid = createGrid({ forceFitColumns: true, autoScrollOnColumnResize: false, pinning: { columns: { right: ['c'] } } });
+    const slickGrid = createGrid({ forceFitColumns: true, autoScrollOnColumnResize: false, pinning: { columns: { right: ['d'] } } });
     const internals = slickGrid as any;
     slickGrid.getColumns().forEach((column) => {
       column.resizable = true;
@@ -1491,10 +1491,13 @@ describe('SlickGrid unified pinning', () => {
     container.dispatchEvent(down);
     document.body.dispatchEvent(moveLeft);
     document.body.dispatchEvent(moveRight);
+    document.body.dispatchEvent(up);
     middleHandle.dispatchEvent(down);
     container.dispatchEvent(down);
     document.body.dispatchEvent(moveLeft);
+    expect(slickGrid.getColumns().map((column) => column.width)).toEqual([100, 100, 50, 150]);
     document.body.dispatchEvent(moveRight);
+    expect(slickGrid.getColumns().map((column) => column.width)).toEqual([100, 100, 150, 50]);
     document.body.dispatchEvent(up);
 
     internals._options.forceFitColumns = false;
@@ -2078,10 +2081,13 @@ describe('SlickGrid unified pinning', () => {
     Object.defineProperty(mouseMove, 'pageX', { configurable: true, value: 110 });
 
     resizeHandle.dispatchEvent(mouseDown);
-    document.body.dispatchEvent(mouseMove);
-
-    expect(applyColumnWidthsSpy).toHaveBeenCalled();
-    expect(updateStickyColumnTransformsSpy).toHaveBeenCalled();
+    try {
+      document.body.dispatchEvent(mouseMove);
+      expect(applyColumnWidthsSpy).toHaveBeenCalled();
+      expect(updateStickyColumnTransformsSpy).toHaveBeenCalled();
+    } finally {
+      document.body.dispatchEvent(new MouseEvent('mouseup', { clientX: 110 }));
+    }
   });
 
   it('defers a single-viewport render until the scheduled render callback runs', () => {
@@ -2321,16 +2327,37 @@ describe('SlickGrid unified pinning', () => {
     expect((leftOnlyGrid as any)._viewportNode).toBeTruthy();
   });
 
-  it('reserves horizontal scrollbar height during a resize with docking overflow', () => {
-    const slickGrid = createGrid({ pinning: { columns: { left: 0 } } });
+  it('reserves and restores viewport height as a column resize changes horizontal overflow', () => {
+    const slickGrid = createGrid({
+      autoScrollOnColumnResize: false,
+      devMode: { containerClientWidth: 360 },
+      pinning: { columns: { left: 0 } },
+    });
     const internals = slickGrid as any;
-    Object.defineProperty(internals._viewportNode, 'clientWidth', { configurable: true, value: 100 });
+    const viewport = slickGrid.getViewportNode()!;
+    const scroller = container.querySelector<HTMLElement>('.slick-docking-horizontal-scroller')!;
+    Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 360 });
+    container.querySelectorAll('.slick-header-column').forEach((header) => {
+      Object.defineProperty(header, 'offsetWidth', { configurable: true, value: 80 });
+    });
     internals.scrollbarDimensions = { width: 15, height: 15 };
-    const initialViewportHeight = internals.viewportH;
-
     slickGrid.resizeCanvas();
+    const initialViewportHeight = internals.viewportH;
+    expect(scroller.style.height).toBe('0px');
 
-    expect(internals.viewportH).toBeLessThanOrEqual(initialViewportHeight);
+    const handle = slickGrid.getHeaderColumn('b')!.querySelector('.slick-resizable-handle')!;
+    handle.dispatchEvent(new MouseEvent('mousedown', { clientX: 100 }));
+    try {
+      document.body.dispatchEvent(new MouseEvent('mousemove', { clientX: 180 }));
+      expect(scroller.style.height).toBe('15px');
+      expect(internals.viewportH).toBe(initialViewportHeight - 15);
+
+      document.body.dispatchEvent(new MouseEvent('mousemove', { clientX: 100 }));
+      expect(scroller.style.height).toBe('0px');
+      expect(internals.viewportH).toBe(initialViewportHeight);
+    } finally {
+      document.body.dispatchEvent(new MouseEvent('mouseup', { clientX: 100 }));
+    }
   });
   it('resizes the canvas when proxy scrollbar height reservation changes', () => {
     const slickGrid = createGrid({ pinning: { columns: { left: 0 } } });
