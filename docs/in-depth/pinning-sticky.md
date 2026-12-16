@@ -247,6 +247,8 @@ Unit coverage lives in `src/__tests__/slickGrid-pinning*.spec.ts` and `dockingCo
 Browser coverage for real layout lives in `cypress/e2e/*pinning*`, `*sticky*`, `quirk-pinning-*`,
 `quirk-docking-*` and `example-colspan.cy.ts`.
 
+Screen readers receive visible column positions in docking order, from the leading band through the scrolling columns to the trailing band. The positions update when sticky columns dock or undock.
+
 ## See also
 
 - [Migrating to v6](/migration/v6)

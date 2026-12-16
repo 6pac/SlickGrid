@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BasePubSub, RowPositionIndexer, SelectionUtils as SlickSelectionUtils, SlickCopyRange, SlickEditorLock, SlickEvent, SlickEventData, SlickEventHandler, SlickGroup, SlickGroupTotals, SlickRange, Utils } from '../slick.core';
 import { EditController } from '../models';
 
@@ -1304,6 +1304,207 @@ describe('SlickCore file', () => {
         }
       });
     });
+  });
+});
+
+describe('Utils keyboard menu helpers', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  const createGrid = (cell: HTMLElement | null, editorActive = false) => ({
+    getCellNode: vi.fn(() => cell),
+    getEditorLock: () => ({ isActive: () => editorActive }),
+  }) as any;
+
+  const createKeyEvent = (key: string, options: KeyboardEventInit = {}, target?: EventTarget) => {
+    const nativeEvent = new KeyboardEvent('keydown', { key, cancelable: true, ...options });
+    if (target) {
+      Object.defineProperty(nativeEvent, 'target', { configurable: true, value: target });
+    }
+    return { nativeEvent, event: new SlickEventData(nativeEvent) };
+  };
+
+  it.each([
+    ['ContextMenu', {}],
+    ['F10', { shiftKey: true }],
+  ] as const)('creates a cell-anchored context-menu event for %s', (key, options) => {
+    const cell = document.createElement('div');
+    vi.spyOn(cell, 'getBoundingClientRect').mockReturnValue({ left: 12, bottom: 34 } as DOMRect);
+    const grid = createGrid(cell);
+    const { nativeEvent, event } = createKeyEvent(key, options, cell);
+    const stopImmediatePropagation = vi.spyOn(nativeEvent, 'stopImmediatePropagation');
+
+    const menuEvent = Utils.createKeyboardCellMenuEvent(grid, event, 2, 3);
+
+    expect(menuEvent).toBeInstanceOf(MouseEvent);
+    expect(menuEvent?.type).toBe('contextmenu');
+    expect(menuEvent?.clientX).toBe(12);
+    expect(menuEvent?.clientY).toBe(34);
+    expect(menuEvent?.target).toBe(cell);
+    expect(nativeEvent.defaultPrevented).toBe(true);
+    expect(stopImmediatePropagation).toHaveBeenCalledOnce();
+    expect(grid.getCellNode).toHaveBeenCalledWith(2, 3);
+  });
+
+  it('allows Enter only for cell menus and only without Shift', () => {
+    const cell = document.createElement('div');
+    const grid = createGrid(cell);
+    const enter = createKeyEvent('Enter', {}, cell);
+    const shiftEnter = createKeyEvent('Enter', { shiftKey: true }, cell);
+
+    expect(Utils.createKeyboardCellMenuEvent(grid, enter.event, 0, 0, true)).toBeInstanceOf(MouseEvent);
+    expect(Utils.createKeyboardCellMenuEvent(grid, shiftEnter.event, 0, 0, true)).toBeUndefined();
+    expect(Utils.createKeyboardCellMenuEvent(grid, createKeyEvent('Enter', {}, cell).event, 0, 0)).toBeUndefined();
+  });
+
+  it.each([
+    ['Alt', { altKey: true }],
+    ['Control', { ctrlKey: true }],
+    ['Meta', { metaKey: true }],
+  ] as const)('ignores keyboard menu shortcuts modified by %s', (_modifier, options) => {
+    const cell = document.createElement('div');
+    const grid = createGrid(cell);
+    const { nativeEvent, event } = createKeyEvent('ContextMenu', options, cell);
+
+    expect(Utils.createKeyboardCellMenuEvent(grid, event, 0, 0)).toBeUndefined();
+    expect(nativeEvent.defaultPrevented).toBe(false);
+  });
+
+  it('ignores unavailable cells, events from cell descendants, active editors, and unrelated keys', () => {
+    const cell = document.createElement('div');
+    const child = document.createElement('button');
+    cell.appendChild(child);
+    const grid = createGrid(cell);
+
+    expect(Utils.createKeyboardCellMenuEvent(grid, createKeyEvent('ContextMenu', {}, child).event, 0, 0)).toBeUndefined();
+    expect(Utils.createKeyboardCellMenuEvent(createGrid(null), createKeyEvent('ContextMenu').event, 0, 0)).toBeUndefined();
+    expect(Utils.createKeyboardCellMenuEvent(createGrid(cell, true), createKeyEvent('ContextMenu').event, 0, 0)).toBeUndefined();
+    expect(Utils.createKeyboardCellMenuEvent(grid, createKeyEvent('F10', {}, cell).event, 0, 0)).toBeUndefined();
+  });
+
+  const makeMenu = () => {
+    const menu = document.createElement('div');
+    menu.setAttribute('role', 'menu');
+    const first = document.createElement('button');
+    first.setAttribute('role', 'menuitem');
+    const disabled = document.createElement('button');
+    disabled.setAttribute('role', 'menuitem');
+    disabled.setAttribute('aria-disabled', 'true');
+    const hidden = document.createElement('button');
+    hidden.setAttribute('role', 'menuitem');
+    hidden.setAttribute('aria-hidden', 'true');
+    const last = document.createElement('button');
+    last.setAttribute('role', 'menuitem');
+    menu.append(first, disabled, hidden, last);
+    document.body.appendChild(menu);
+    return { menu, first, disabled, hidden, last };
+  };
+
+  const sendMenuKey = (target: HTMLElement, key: string) => {
+    const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    target.dispatchEvent(event);
+    return event;
+  };
+
+  it('focuses only enabled, visible menu items and supports arrow, Home, and End navigation', () => {
+    const { menu, first, disabled, hidden, last } = makeMenu();
+    const cell = document.createElement('div');
+    const grid = createGrid(cell);
+    document.body.appendChild(cell);
+
+    Utils.focusCellMenu(menu, { grid, row: 1, cell: 2 }, vi.fn());
+
+    expect(document.activeElement).toBe(first);
+    expect(menu.tabIndex).toBe(-1);
+    expect(first.tabIndex).toBe(-1);
+    expect(last.tabIndex).toBe(-1);
+    expect(disabled.tabIndex).toBe(0);
+    expect(hidden.tabIndex).toBe(0);
+
+    expect(sendMenuKey(first, 'ArrowUp').defaultPrevented).toBe(true);
+    expect(document.activeElement).toBe(last);
+    sendMenuKey(last, 'ArrowDown');
+    expect(document.activeElement).toBe(first);
+    sendMenuKey(first, 'End');
+    expect(document.activeElement).toBe(last);
+    sendMenuKey(last, 'Home');
+    expect(document.activeElement).toBe(first);
+  });
+
+  it('activates menu items with ArrowRight, Enter, and Space while preserving the close button', () => {
+    const { menu, first, last } = makeMenu();
+    const hasSubmenu = vi.fn();
+    first.setAttribute('aria-haspopup', 'menu');
+    first.addEventListener('click', hasSubmenu);
+    const activate = vi.fn();
+    last.addEventListener('click', activate);
+    const closeButton = document.createElement('button');
+    closeButton.className = 'close';
+    const closeClick = vi.fn();
+    closeButton.addEventListener('click', closeClick);
+    menu.appendChild(closeButton);
+    Utils.focusCellMenu(menu, { grid: createGrid(document.createElement('div')), row: 0, cell: 0 }, vi.fn());
+
+    expect(sendMenuKey(first, 'ArrowRight').defaultPrevented).toBe(true);
+    expect(hasSubmenu).toHaveBeenCalledOnce();
+    last.focus();
+    expect(sendMenuKey(last, 'ArrowRight').defaultPrevented).toBe(false);
+    expect(sendMenuKey(last, 'Enter').defaultPrevented).toBe(true);
+    expect(sendMenuKey(last, ' ').defaultPrevented).toBe(true);
+    closeButton.focus();
+    expect(sendMenuKey(closeButton, 'Enter').defaultPrevented).toBe(false);
+    expect(closeClick).not.toHaveBeenCalled();
+    expect(activate).toHaveBeenCalledTimes(2);
+  });
+
+  it('closes with Escape or Tab and restores focus to the originating cell', () => {
+    for (const key of ['Escape', 'Tab']) {
+      document.body.innerHTML = '';
+      const { menu, first } = makeMenu();
+      const cell = document.createElement('div');
+      cell.tabIndex = 0;
+      const grid = createGrid(cell);
+      document.body.appendChild(cell);
+      const close = vi.fn(() => menu.remove());
+      Utils.focusCellMenu(menu, { grid, row: 3, cell: 1 }, close);
+
+      const event = sendMenuKey(first, key);
+
+      expect(close).toHaveBeenCalledOnce();
+      expect(close.mock.calls[0][0]).toBeInstanceOf(SlickEventData);
+      expect(close.mock.calls[0][0].key).toBe(key);
+      expect(document.activeElement).toBe(cell);
+      expect(event.defaultPrevented).toBe(key === 'Escape');
+    }
+  });
+
+  it('returns focus to a parent item with ArrowLeft and leaves the event alone without a parent', () => {
+    const parentItem = document.createElement('button');
+    document.body.appendChild(parentItem);
+    const { menu, first } = makeMenu();
+    Utils.focusCellMenu(menu, { grid: createGrid(null), row: 0, cell: 0 }, vi.fn(), parentItem);
+
+    expect(sendMenuKey(first, 'ArrowLeft').defaultPrevented).toBe(true);
+    expect(menu.isConnected).toBe(false);
+    expect(document.activeElement).toBe(parentItem);
+
+    const nextMenu = makeMenu();
+    Utils.focusCellMenu(nextMenu.menu, { grid: createGrid(null), row: 0, cell: 0 }, vi.fn());
+    expect(sendMenuKey(nextMenu.first, 'ArrowLeft').defaultPrevented).toBe(false);
+    expect(nextMenu.menu.isConnected).toBe(true);
+  });
+
+  it('returns focus to the cell after a menu action removes the menu', () => {
+    const { menu, first } = makeMenu();
+    const cell = document.createElement('button');
+    document.body.appendChild(cell);
+    first.addEventListener('click', () => menu.remove());
+    Utils.focusCellMenu(menu, { grid: createGrid(cell), row: 0, cell: 0 }, vi.fn());
+
+    sendMenuKey(first, 'Enter');
+
+    expect(document.activeElement).toBe(cell);
   });
 });
 

@@ -201,6 +201,18 @@ export class SlickCellMenu implements SlickPlugin {
     Utils.addSlickEventPubSubWhenDefined(grid.getPubSubService(), this);
     this._gridUid = grid?.getUID() || '';
     this._handler.subscribe(this._grid.onClick as any, this.handleCellClick.bind(this));
+    this._handler.subscribe(this._grid.onKeyDown, (event, args) => {
+      if (!this._grid.getColumns()[args.cell]?.cellMenu) {
+        return;
+      }
+      const menuEvent = Utils.createKeyboardCellMenuEvent(this._grid, event, args.row, args.cell, true);
+      if (menuEvent) {
+        this.handleCellClick(menuEvent as DOMMouseOrTouchEvent<HTMLDivElement>, { ...args } as MenuCommandItemCallbackArgs);
+        if (this._menuElm?.isConnected) {
+          this.focusKeyboardMenu(this._menuElm);
+        }
+      }
+    });
     if (this._cellMenuProperties.hideMenuOnScroll) {
       this._handler.subscribe(this._grid.onScroll, this.closeMenu.bind(this));
     }
@@ -456,6 +468,11 @@ export class SlickCellMenu implements SlickPlugin {
       .forEach(subElm => subElm.remove());
   }
 
+  protected focusKeyboardMenu(menu: HTMLElement, parentItem?: HTMLElement) {
+    const origin = { grid: this._grid, row: this._currentRow, cell: this._currentCell };
+    Utils.focusCellMenu(menu, origin, (event) => this.closeMenu(event, origin), parentItem);
+  }
+
   protected repositionSubMenu(item: MenuCommandItem | MenuOptionItem | 'divider', type: MenuType, level: number, e: DOMMouseOrTouchEvent<HTMLDivElement>) {
     // when we're clicking a grid cell OR our last menu type (command/option) differs then we know that we need to start fresh and close any sub-menus that might still be open
     if (e.target.classList.contains('slick-cell') || this._lastMenuTypeClicked !== type) {
@@ -467,6 +484,10 @@ export class SlickCellMenu implements SlickPlugin {
     subMenuElm.style.display = 'block';
     document.body.appendChild(subMenuElm);
     this.repositionMenu(e, subMenuElm);
+    const itemNode = e.target.closest<HTMLElement>('.slick-cell-menu-item');
+    if (e.detail === 0 && itemNode && itemNode.ownerDocument.activeElement === itemNode) {
+      this.focusKeyboardMenu(subMenuElm, itemNode);
+    }
   }
 
   /**
@@ -578,6 +599,8 @@ export class SlickCellMenu implements SlickPlugin {
 
       // run the override function (when defined), if the result is false it won't go further
       args = args || {};
+      args.row = cell.row;
+      args.cell = cell.cell;
       args.column = columnDef;
       args.dataContext = dataContext;
       args.grid = this._grid;
@@ -682,6 +705,7 @@ export class SlickCellMenu implements SlickPlugin {
       // if the item is hidden then add the hidden css class
       if ((item as MenuCommandItem | MenuOptionItem).hidden) {
         liElm.classList.add('slick-cell-menu-item-hidden');
+        liElm.ariaHidden = 'true';
       }
 
       if ((item as MenuCommandItem | MenuOptionItem).cssClass) {
@@ -745,6 +769,7 @@ export class SlickCellMenu implements SlickPlugin {
         }
 
         liElm.classList.add('slick-submenu-item');
+        liElm.setAttribute('aria-haspopup', 'menu');
         liElm.appendChild(chevronElm);
         continue;
       }
@@ -752,7 +777,8 @@ export class SlickCellMenu implements SlickPlugin {
   }
 
   protected handleMenuItemClick(item: MenuCommandItem | MenuOptionItem | 'divider', type: MenuType, level = 0, e: DOMMouseOrTouchEvent<HTMLDivElement>) {
-    if ((item as never)?.[type] !== undefined && item !== 'divider' && !item.disabled && !(item as MenuCommandItem | MenuOptionItem).divider && this._currentCell !== undefined && this._currentRow !== undefined) {
+    const hasSubMenu = item !== 'divider' && !!((item as MenuCommandItem).commandItems || (item as MenuOptionItem).optionItems);
+    if ((hasSubMenu || (item as never)?.[type] !== undefined) && item !== 'divider' && !item.disabled && !(item as MenuCommandItem | MenuOptionItem).divider && this._currentCell !== undefined && this._currentRow !== undefined) {
       if (type === 'option' && !this._grid.getEditorLock().commitCurrentEdit()) {
         return;
       }
@@ -762,7 +788,7 @@ export class SlickCellMenu implements SlickPlugin {
       const columnDef = this._grid.getColumns()[cell];
       const dataContext = this._grid.getDataItem(row);
 
-      if (optionOrCommand !== undefined && !(item as any)[`${type}Items`]) {
+      if (!hasSubMenu) {
         // user could execute a callback through 2 ways
         // via the onCommand/onOptionSelected event and/or an action callback
         const callbackArgs = {
@@ -786,10 +812,8 @@ export class SlickCellMenu implements SlickPlugin {
         if (!e.defaultPrevented) {
           this.closeMenu(e, { cell, row, grid: this._grid });
         }
-      } else if ((item as MenuCommandItem).commandItems || (item as MenuOptionItem).optionItems) {
-        this.repositionSubMenu(item, type, level, e);
       } else {
-        this.destroySubMenus();
+        this.repositionSubMenu(item, type, level, e);
       }
       this._lastMenuTypeClicked = type;
     }

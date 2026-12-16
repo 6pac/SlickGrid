@@ -13,15 +13,17 @@ describe('CellMenu Plugin', () => {
   };
   const grid = {
     getCellFromEvent: vi.fn(() => ({ cell: 0, row: 0 })),
+    getCellNode: vi.fn(() => document.body.querySelector('.slick-cell')),
     getColumns: vi.fn(() => [column]),
     getDataItem: vi.fn(() => ({ id: 1 })),
-    getEditorLock: vi.fn(() => ({ commitCurrentEdit: vi.fn(() => true) })),
+    getEditorLock: vi.fn(() => ({ commitCurrentEdit: vi.fn(() => true), isActive: vi.fn(() => false) })),
     getGridPosition: vi.fn(() => ({ top: 0, bottom: 0, left: 0, right: 0, width: 400 })),
     getOptions: vi.fn(() => ({})),
     getPubSubService: vi.fn(() => undefined),
     getUID: vi.fn(() => 'test-grid'),
     onClick: new SlickEvent(),
     onScroll: new SlickEvent(),
+    onKeyDown: new SlickEvent(),
   } as unknown as SlickGrid;
   let plugin: SlickCellMenu;
 
@@ -72,6 +74,22 @@ describe('CellMenu Plugin', () => {
     const menu = document.body.querySelector('.slick-cell-menu.test-grid');
     expect(menu).not.toBeNull();
     expect(menu?.querySelector('.slick-cell-menu-command-list')?.textContent).toContain('Edit');
+    expect(event.defaultPrevented).toBe(true);
+  });
+
+  it('opens and focuses the cell menu when Enter is pressed on its cell', () => {
+    const cell = document.createElement('div');
+    cell.className = 'slick-cell';
+    document.body.appendChild(cell);
+    plugin = new SlickCellMenu({});
+    plugin.init(grid);
+    const event = new KeyboardEvent('keydown', { key: 'Enter', cancelable: true });
+
+    grid.onKeyDown.notify({ row: 0, cell: 0 } as any, event, grid);
+
+    const menu = document.body.querySelector('.slick-cell-menu.test-grid');
+    expect(menu).not.toBeNull();
+    expect(document.activeElement).toBe(menu?.querySelector('[role="menuitem"]'));
     expect(event.defaultPrevented).toBe(true);
   });
 
