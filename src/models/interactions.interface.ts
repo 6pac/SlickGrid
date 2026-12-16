@@ -134,6 +134,9 @@ export interface MouseWheelOption {
 }
 
 export interface ResizableOption {
+  /** Deliver the latest pointer move per animation frame and flush it before resize ends. */
+  batchPointerMoves?: boolean;
+
   /** resizable DOM element */
   resizeableElement: HTMLElement;
 

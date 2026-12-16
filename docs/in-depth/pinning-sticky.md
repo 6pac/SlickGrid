@@ -132,6 +132,9 @@ See [the auto-height example](https://6pac.github.io/SlickGrid/examples/example1
 
 ## Rendering notes
 
+- During pointer-driven column resizing, SlickGrid uses the latest movement per animation frame.
+  It applies any pending movement before firing the resize completion events, so the final width
+  reflects the last movement even when the pointer is released before the next frame.
 - Colspans that cross a band boundary keep one logical host cell (formatters, selection,
   navigation) and render a continuation in each further band. Every piece is clipped to its own
   band, and each continuation carries a presentational copy of the host's content, offset by what
@@ -240,7 +243,8 @@ In the repository's `examples/` folder:
 - Right to left: `example-pinning-rtl.html`
 - Variable row height: `example-variable-row-height-pinning.html`
 
-Browser coverage lives in `cypress/e2e/*pinning*`, `*sticky*`, `quirk-pinning-*`,
+Unit coverage lives in `src/__tests__/slickGrid-pinning*.spec.ts` and `dockingController.spec.ts`.
+Browser coverage for real layout lives in `cypress/e2e/*pinning*`, `*sticky*`, `quirk-pinning-*`,
 `quirk-docking-*` and `example-colspan.cy.ts`.
 
 Screen readers receive visible column positions in docking order, from the leading band through the scrolling columns to the trailing band. The positions update when sticky columns dock or undock.

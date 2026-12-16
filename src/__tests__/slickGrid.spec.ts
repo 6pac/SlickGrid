@@ -4261,6 +4261,35 @@ describe('SlickGrid core file', () => {
         { id: 1, firstName: 'Jane', lastName: 'Doe', age: 28 },
       ];
 
+      it.each([false, true])('updates cell widths once per drag move without measuring headers (forceFitColumns=%s)', (forceFitColumns) => {
+        grid = new SlickGrid(container, data, columns.map((column) => ({ ...column })), {
+          ...defaultOptions,
+          forceFitColumns,
+          syncColumnCellResize: true,
+          autoScrollOnColumnResize: false,
+        });
+        grid.init();
+        for (const header of container.querySelectorAll('.slick-header-column')) {
+          Object.defineProperty(header, 'offsetWidth', { configurable: true, value: 100 });
+        }
+        const header = container.querySelector<HTMLElement>('.slick-header-column')!;
+        const handle = header.querySelector<HTMLElement>('.slick-resizable-handle')!;
+        const measure = vi.spyOn(header, 'getBoundingClientRect');
+        const applyWidths = vi.spyOn(grid as any, 'applyColumnWidths');
+        handle.dispatchEvent(new MouseEvent('mousedown', { clientX: 100 }));
+        try {
+          for (const clientX of [104, 108, 102]) {
+            document.body.dispatchEvent(new MouseEvent('mousemove', { clientX }));
+            expect(header.style.width).toBe(`${clientX - grid.getHeaderColumnWidthDiff()}px`);
+          }
+          expect(measure).not.toHaveBeenCalled();
+          expect(applyWidths).toHaveBeenCalledTimes(3);
+        } finally {
+          document.body.dispatchEvent(new MouseEvent('mouseup'));
+        }
+        expect(grid.getColumnById('firstName')?.width).toBe(102);
+      });
+
       it('should resize should not go through when column has an editor', () => {
         grid = new SlickGrid<any, Column>(container, data, columns, { ...defaultOptions, forceFitColumns: false });
         // grid.init();

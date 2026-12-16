@@ -5,7 +5,8 @@
  * Its slot must collapse to the end of the canvas (under the band) rather than the canvas being
  * shortened, otherwise the last scrolling row, or the add-new row, ends up under the band and
  * can never be reached. Grid A pins the last data row with no add-new row; Grid B pins it with
- * `enableAddRow`; Grid C pins a row in the middle.
+ * `enableAddRow`; Grid C pins a row in the middle. That a scrolling row follows its predecessor
+ * directly across the pinned slot is covered by src/__tests__/slickGrid-pinning-rows.spec.ts.
  */
 
 const harnessHtml = `<!doctype html>
@@ -75,15 +76,6 @@ const harnessHtml = `<!doctype html>
         lastFlowRowVisible('B (last row pinned + add-new row)', gridB, '#gridB', N, N - 1);
         check('B: add-new row is the last canvas row', !!document.querySelector('#gridB .grid-canvas .slick-row[data-row="' + N + '"]'));
         lastFlowRowVisible('C (row 10 pinned)', gridC, '#gridC', N - 1, 10);
-        var r9 = rect(document.querySelector('#gridC .grid-canvas .slick-row[data-row="9"]'));
-        var r11 = rect(document.querySelector('#gridC .grid-canvas .slick-row[data-row="11"]'));
-        gridC.scrollRowIntoView(9);
-        gridC.render();
-        r9 = rect(document.querySelector('#gridC .grid-canvas .slick-row[data-row="9"]'));
-        r11 = rect(document.querySelector('#gridC .grid-canvas .slick-row[data-row="11"]'));
-        check('C: row 11 follows row 9 directly (no gap for the pinned slot)', !!r9 && !!r11 && Math.abs(r11.top - r9.bottom) < 1,
-          r9 && r11 ? 'row9 bottom ' + Math.round(r9.bottom) + ' row11 top ' + Math.round(r11.top) : 'missing');
-
         out.push(pass ? '\\nALL CHECKS PASSED' : '\\nCHECKS FAILED');
         document.getElementById('checkResults').textContent = out.join('\\n');
         resolve(pass);

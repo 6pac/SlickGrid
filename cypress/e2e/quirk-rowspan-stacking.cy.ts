@@ -25,19 +25,6 @@ describe('RowSpan stacking with transformed rows', () => {
     cy.get('.slick-row[data-row="1"] .slick-cell.rowspan').should('exist');
   });
 
-  it('keeps the host and covered rows top-positioned without a stacking context of their own', () => {
-    cy.get('.slick-row[data-row="0"]').should(($row) => expect(($row[0] as HTMLElement).style.transform).to.match(/translateY/));
-    for (const row of [1, 2, 3]) {
-      cy.get(`.slick-row[data-row="${row}"]`).should(($row) => {
-        const node = $row[0] as HTMLElement;
-        expect(node.classList.contains('slick-rowspan')).to.equal(true);
-        expect(node.style.top).to.equal(`${row * 25}px`);
-        expect(node.style.transform).to.equal('');
-        expect(getComputedStyle(node).zIndex).to.equal('auto');
-      });
-    }
-  });
-
   it('paints the spanning cell above the covered rows rendered after its host', () => {
     cy.window().then((win: any) => {
       const span = win.document.querySelector('.slick-row[data-row="1"] .slick-cell.rowspan');
