@@ -258,34 +258,119 @@ export function Resizable(options: ResizableOption) {
     throw new Error('[Slick.Resizable] You did not provide a valid html element that will be used for the handle to resize.');
   }
 
-  function init() {
-    // add event listeners on the draggable element
-    resizeableHandleElement.addEventListener('mousedown', resizeStartHandler);
-    resizeableHandleElement.addEventListener('touchstart', resizeStartHandler);
+  const resizeElements = { resizeableElement, resizeableHandleElement };
+  const ownerDocument = resizeableHandleElement.ownerDocument;
+  const view = ownerDocument.defaultView;
+  let activePointerId: number | undefined;
+  let resizeFrame: number | undefined;
+  let pendingMove: PointerEvent | undefined;
+  let destroyed = false;
+
+  if (options.batchPointerMoves && view && 'PointerEvent' in view) {
+    resizeableHandleElement.addEventListener('pointerdown', pointerResizeStart);
   }
+  // Keep the mouse and touch paths for browsers without Pointer Events and simulated drags.
+  resizeableHandleElement.addEventListener('mousedown', resizeStartHandler);
+  resizeableHandleElement.addEventListener('touchstart', resizeStartHandler);
 
   function destroy() {
-    if (typeof resizeableHandleElement?.removeEventListener === 'function') {
-      resizeableHandleElement.removeEventListener('mousedown', resizeStartHandler);
-      resizeableHandleElement.removeEventListener('touchstart', resizeStartHandler);
+    destroyed = true;
+    resizeableHandleElement.removeEventListener('pointerdown', pointerResizeStart);
+    resizeableHandleElement.removeEventListener('mousedown', resizeStartHandler);
+    resizeableHandleElement.removeEventListener('touchstart', resizeStartHandler);
+    removeLegacyListeners();
+    removePointerListeners();
+    pendingMove = undefined;
+  }
+
+  function removeLegacyListeners() {
+    ownerDocument.body.removeEventListener('mousemove', resizingHandler);
+    ownerDocument.body.removeEventListener('mouseup', resizeEndHandler);
+    ownerDocument.body.removeEventListener('touchmove', resizingHandler);
+    ownerDocument.body.removeEventListener('touchend', resizeEndHandler);
+    ownerDocument.body.removeEventListener('touchcancel', resizeEndHandler);
+  }
+
+  function removePointerListeners() {
+    if (resizeFrame !== undefined) {
+      view?.cancelAnimationFrame(resizeFrame);
+      resizeFrame = undefined;
+    }
+    ownerDocument.removeEventListener('pointermove', pointerResizing);
+    ownerDocument.removeEventListener('pointerup', pointerResizeEnd);
+    ownerDocument.removeEventListener('pointercancel', pointerResizeEnd);
+    const pointerId = activePointerId;
+    activePointerId = undefined;
+    if (pointerId !== undefined && resizeableHandleElement.hasPointerCapture?.(pointerId)) {
+      resizeableHandleElement.releasePointerCapture(pointerId);
     }
   }
 
-  function executeResizeCallbackWhenDefined(callback?: Function, e?: MouseEvent | TouchEvent | Touch) {
-    if (typeof callback === 'function') {
-      return callback(e, { resizeableElement, resizeableHandleElement });
+  function pointerResizeStart(event: PointerEvent) {
+    if (activePointerId !== undefined || event.button !== 0 || event.isPrimary === false) {
+      return;
+    }
+    event.preventDefault();
+    if (onResizeStart?.(event, resizeElements) === false || destroyed) {
+      return;
+    }
+    activePointerId = event.pointerId;
+    if (event.isTrusted) {
+      /* v8 ignore next -- synthetic test events cannot be trusted by the browser. */
+      resizeableHandleElement.setPointerCapture?.(event.pointerId);
+    }
+    ownerDocument.addEventListener('pointermove', pointerResizing);
+    ownerDocument.addEventListener('pointerup', pointerResizeEnd);
+    ownerDocument.addEventListener('pointercancel', pointerResizeEnd);
+  }
+
+  function pointerResizing(event: PointerEvent) {
+    if (event.pointerId !== activePointerId) {
+      return;
+    }
+    if (event.pointerType !== 'touch') {
+      event.preventDefault();
+    }
+    if (view?.requestAnimationFrame) {
+      pendingMove = event;
+      resizeFrame ??= view.requestAnimationFrame(flushPointerMove);
+    } else {
+      onResize?.(event, resizeElements);
+    }
+  }
+
+  function flushPointerMove() {
+    const event = pendingMove;
+    pendingMove = undefined;
+    resizeFrame = undefined;
+    if (event) {
+      onResize?.(event, resizeElements);
+    }
+  }
+
+  function pointerResizeEnd(event: PointerEvent) {
+    if (event.pointerId !== activePointerId) {
+      return;
+    }
+    removePointerListeners();
+    flushPointerMove();
+    if (!destroyed) {
+      onResizeEnd?.(event, resizeElements);
     }
   }
 
   function resizeStartHandler(e: MouseEvent | TouchEvent) {
+    if (activePointerId !== undefined) {
+      return;
+    }
     e.preventDefault();
-    const event = (e as TouchEvent).touches ? (e as TouchEvent).changedTouches[0] : e;
-    const result = executeResizeCallbackWhenDefined(onResizeStart, event);
-    if (result !== false) {
-      document.body.addEventListener('mousemove', resizingHandler);
-      document.body.addEventListener('mouseup', resizeEndHandler);
-      document.body.addEventListener('touchmove', resizingHandler);
-      document.body.addEventListener('touchend', resizeEndHandler);
+    const event = 'touches' in e ? e.changedTouches[0] : e;
+    if (onResizeStart?.(event, resizeElements) !== false && !destroyed) {
+      ownerDocument.body.addEventListener('mousemove', resizingHandler);
+      ownerDocument.body.addEventListener('mouseup', resizeEndHandler);
+      ownerDocument.body.addEventListener('touchmove', resizingHandler);
+      ownerDocument.body.addEventListener('touchend', resizeEndHandler);
+      ownerDocument.body.addEventListener('touchcancel', resizeEndHandler);
     }
   }
 
@@ -293,26 +378,17 @@ export function Resizable(options: ResizableOption) {
     if (e.preventDefault && e.type !== 'touchmove') {
       e.preventDefault();
     }
-    const event = (e as TouchEvent).touches ? (e as TouchEvent).changedTouches[0] : e;
-    if (typeof onResize === 'function') {
-      onResize(event, { resizeableElement, resizeableHandleElement });
-    }
+    const event = 'touches' in e ? e.changedTouches[0] : e;
+    onResize?.(event, resizeElements);
   }
 
   /** Remove all mouse/touch handlers */
   function resizeEndHandler(e: MouseEvent | TouchEvent) {
-    const event = (e as TouchEvent).touches ? (e as TouchEvent).changedTouches[0] : e;
-    executeResizeCallbackWhenDefined(onResizeEnd, event);
-    document.body.removeEventListener('mousemove', resizingHandler);
-    document.body.removeEventListener('mouseup', resizeEndHandler);
-    document.body.removeEventListener('touchmove', resizingHandler);
-    document.body.removeEventListener('touchend', resizeEndHandler);
+    removeLegacyListeners();
+    const event = 'touches' in e ? e.changedTouches[0] : e;
+    onResizeEnd?.(event, resizeElements);
   }
 
-  // initialize Resizable service by attaching mouse/touch events
-  init();
-
-  // public API
   return { destroy };
 }
 

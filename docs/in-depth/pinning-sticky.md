@@ -132,6 +132,9 @@ See [the auto-height example](https://6pac.github.io/SlickGrid/examples/example1
 
 ## Rendering notes
 
+- During pointer-driven column resizing, SlickGrid uses the latest movement per animation frame.
+  It applies any pending movement before firing the resize completion events, so the final width
+  reflects the last movement even when the pointer is released before the next frame.
 - Colspans that cross a band boundary keep one logical host cell (formatters, selection,
   navigation) and render a continuation in each further band. Every piece is clipped to its own
   band, and each continuation carries a presentational copy of the host's content, offset by what
