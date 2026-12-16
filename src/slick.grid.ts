@@ -4913,8 +4913,9 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * by calling applyColumnWidths.
    *
    * @param {boolean} [forceColumnWidthsUpdate] - Whether to force an update of column widths.
+   * @param {boolean} [syncCellWidthsDuringResize] - Whether to synchronize cell widths during a drag.
    */
-  protected updateCanvasWidth(forceColumnWidthsUpdate?: boolean, syncCellWidths = false): void {
+  protected updateCanvasWidth(forceColumnWidthsUpdate?: boolean, syncCellWidthsDuringResize = false): void {
     const oldCanvasWidth = this.canvasWidth;
     const oldCanvasWidthL = this.canvasWidthL;
     const oldCanvasWidthR = this.canvasWidthR;
@@ -4976,7 +4977,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       : this.canvasWidth > this.getViewportInnerWidth();
 
     const reservedTrackBefore = this.dockingHorizontalScrollbarReserved;
-    this.updateDockingHorizontalScrollerDimensions(syncCellWidths, dockingViewportWidth);
+    // Live cell width updates also use the scoped offset for right-pinned row regions.
+    this.updateDockingHorizontalScrollerDimensions(syncCellWidthsDuringResize, dockingViewportWidth);
     this.updateDockingOverlayDimensions(dockingViewportWidth);
 
     // The proxy track sits beside the viewport rather than inside it, so the viewport has to
@@ -4998,7 +5000,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       this.applyColumnWidths();
       this.applyDockingDimensionsToRows();
       this.applyDockingToColumnChrome();
-    } else if (syncCellWidths) {
+    } else if (syncCellWidthsDuringResize) {
       // Force-fit drags can change individual widths without changing the canvas width.
       this.applyColumnWidths();
     }
@@ -10911,7 +10913,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   }
 
   /** Keep the single horizontal scrollbar aligned with the vertical body viewport. */
-  protected updateDockingHorizontalScrollerDimensions(resizing = false, viewportWidth?: number): void {
+  protected updateDockingHorizontalScrollerDimensions(scopeRightPinnedOffset = false, viewportWidth?: number): void {
     if (!this._dockingHorizontalScroller || !this._dockingHorizontalSpacer || !this._viewportNode) {
       return;
     }
@@ -10937,7 +10939,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     const rowOffset = `${direction * (scrollerWidth - this.getDockingRenderedWidth())}px`;
     const resizeStyle = this.resizeRightOffsetRule?.style;
     // Trailing chrome has explicit positions. During a live resize only pinned row regions need this offset.
-    if (resizing && resizeStyle && this.dockingLayout.right.length) {
+    if (scopeRightPinnedOffset && resizeStyle && this.dockingLayout.right.length) {
       resizeStyle.setProperty(offsetProperty, rowOffset);
     } else {
       if (resizeStyle?.getPropertyValue(offsetProperty)) {
