@@ -164,7 +164,7 @@ const queueMicrotaskPolyfill = (callback: () => void) => typeof queueMicrotask =
  * Distributed under MIT license.
  * All rights reserved.
  *
- * SlickGrid v6.0.0
+ * SlickGrid v6.1.0
  *
  * NOTES:
  *     Cell/row DOM manipulations are done directly bypassing JS DOM manipulation methods.
@@ -217,7 +217,7 @@ const EMPTY_ROW_DOCKING_LAYOUT: RowDockingLayout = {
 export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O extends BaseGridOption<C> = BaseGridOption<C>> {
   //////////////////////////////////////////////////////////////////////////////////////////////
   // Public API
-  slickGridVersion = '6.0.0';
+  slickGridVersion = '6.1.0';
 
   /** Optional grid state client id retained for plugin compatibility. */
   cid = '';
@@ -3759,12 +3759,13 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   * @param {String} field Column field name.
   */
   getCellValue(i: number, field: string): TData[keyof TData] {
-    const item = this.getDataItem(i) as TData;
-    if (Array.isArray(this.data)) {
-      return item?.[field as keyof TData] as TData[keyof TData];
+    if (!Array.isArray(this.data)) {
+      const dataView = this.data as CustomDataView<TData>;
+      if (dataView.getCellValue) {
+        return dataView.getCellValue(i, field) as TData[keyof TData];
+      }
     }
-    const dataView = this.data as CustomDataView<TData>;
-    return (dataView.getCellValue ? dataView.getCellValue(i, field) : item?.[field as keyof TData]) as TData[keyof TData];
+    return (this.getDataItem(i) as TData)?.[field as keyof TData] as TData[keyof TData];
   }
 
   /** Are we using a DataView? */
