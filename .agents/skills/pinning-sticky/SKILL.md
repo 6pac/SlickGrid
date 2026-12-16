@@ -64,10 +64,11 @@ When changing this feature:
    (rendering, scrolling, hit-testing, options), `src/slick.core.ts` (`DockingController`), and
    `src/styles/_slick-docking.scss`.
 2. Update `docs/pinning-sticky.md` for any option, selector or behavior change.
-3. Add or update browser coverage under `cypress/e2e/`: the `example-pinning-*`,
-   `example-sticky-*` and `quirk-pinning-*` specs, plus `example-colspan.cy.ts` for cross-band
-   colspans. Self-hosted `quirk-*` harnesses (a page served through `cy.intercept`) are the
-   pattern for focused regressions.
+3. Cover focused regressions with Vitest unit specs (`src/__tests__/slickGrid-pinning*.spec.ts`),
+   stubbing the few measurements jsdom lacks. Keep browser coverage under `cypress/e2e/` for real
+   layout, scrollbars, hit-testing and painting: the `example-pinning-*`, `example-sticky-*` and
+   `quirk-pinning-*` specs, plus `example-colspan.cy.ts` for cross-band colspans. Add a new
+   self-hosted `quirk-*` harness only when the regression cannot be reproduced in jsdom.
 4. `DockingController` is exported (`Slick.DockingController`, ESM `DockingController`) but is
    an implementation detail; do not extend its public surface without an explicit API decision.
 5. Keep fast vertical-scroll blanking as a separate virtual-rendering task; do not conflate it

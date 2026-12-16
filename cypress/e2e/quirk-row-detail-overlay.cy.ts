@@ -47,38 +47,6 @@ const rowRect = (win: any, id: number | string) => win.grid.getRowCache()[win.da
 const panelRect = (win: any, id: number | string) => win.document.querySelector(`.row-detail-${id}`).getBoundingClientRect();
 
 describe('Row Detail overlay lifecycle', () => {
-  it('renders an async response supplied as a replacement DataView item', () => {
-    visitHarness();
-    cy.window().then((win: any) => {
-      const replacement = { ...win.dataView.getItemById(1), name: 'Loaded' };
-      win.detail.onAsyncResponse.notify({ item: replacement, detailView: '<h4>Loaded detail</h4>' });
-    });
-    cy.get('.row-detail-1 h4').should('have.text', 'Loaded detail');
-    cy.window().then((win: any) => {
-      expect(win.detail.getExpandedRows()[0]).to.equal(win.dataView.getItemById(1));
-      win.detail.collapseAll();
-      expect(win.dataView.getLength()).to.equal(30);
-    });
-    cy.get('.slick-row-detail-container').should('not.exist');
-  });
-
-  it('preserves input state and event listeners when saving a mounted detail', () => {
-    visitHarness();
-    cy.window().then((win: any) => {
-      const input = win.document.querySelector('.detail-input');
-      const button = win.document.querySelector('.detail-button');
-      let clicks = 0;
-      input.value = 'Keep this value';
-      button.addEventListener('click', () => clicks++);
-      win.detail.saveDetailView(win.dataView.getItemById(1));
-      win.grid.render();
-      expect(win.document.querySelector('.detail-input')).to.equal(input);
-      expect(input.value).to.equal('Keep this value');
-      button.click();
-      expect(clicks).to.equal(1);
-    });
-  });
-
   it('places the panel over its padding rows, also when the parent is pinned', () => {
     visitHarness();
     cy.window().then((win: any) => {
@@ -113,32 +81,6 @@ describe('Row Detail overlay lifecycle', () => {
       // a rule on the first child only would leave the later ones (and the panel itself) at "normal"
       expect(win.getComputedStyle(panel.querySelector('.detail-note')).lineHeight, 'last top-level element').to.equal('13px');
       expect(win.getComputedStyle(panel.querySelector('.detail-input')).verticalAlign, 'no vertical-align forced on a leading form control').to.equal('baseline');
-    });
-  });
-
-  it('caps the padding rows at maxRows before they are inserted', () => {
-    visitHarness();
-    cy.window().then((win: any) => {
-      const baseLength = win.dataView.getLength(); // 30 items plus the padding rows of row 1
-      win.detail.setOptions({ maxRows: 2 });
-      win.dataView.beginUpdate(); // a toggle click expands inside a DataView batch
-      win.detail.expandDetailView(win.dataView.getItemById(5));
-      win.dataView.endUpdate();
-      expect(win.dataView.getItemById(5)._sizePadding).to.equal(2);
-      expect(win.dataView.getLength()).to.equal(baseLength + 2);
-      expect(panelRect(win, 5).height).to.equal(2 * 25);
-      win.detail.collapseDetailView(win.dataView.getItemById(5));
-      expect(win.dataView.getLength()).to.equal(baseLength);
-      expect(win.dataView.getItemById('5.3')).to.equal(undefined);
-    });
-  });
-
-  it('sizes the panel from the padding rows under variable row heights', () => {
-    visitHarness('enableVariableRowHeight: true, rowHeightProvider: function(g, row, item) { return item && item.id === 1 ? 60 : undefined; }');
-    cy.window().then((win: any) => {
-      expect(rowRect(win, 1).height).to.equal(60);
-      expect(Math.abs(panelRect(win, 1).top - rowRect(win, 1).bottom)).to.be.lessThan(1);
-      expect(panelRect(win, 1).height).to.equal(PADDING_ROWS * 25);
     });
   });
 

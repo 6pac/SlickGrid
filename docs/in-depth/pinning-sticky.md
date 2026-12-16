@@ -243,7 +243,8 @@ In the repository's `examples/` folder:
 - Right to left: `example-pinning-rtl.html`
 - Variable row height: `example-variable-row-height-pinning.html`
 
-Browser coverage lives in `cypress/e2e/*pinning*`, `*sticky*`, `quirk-pinning-*`,
+Unit coverage lives in `src/__tests__/slickGrid-pinning*.spec.ts` and `dockingController.spec.ts`.
+Browser coverage for real layout lives in `cypress/e2e/*pinning*`, `*sticky*`, `quirk-pinning-*`,
 `quirk-docking-*` and `example-colspan.cy.ts`.
 
 ## See also
