@@ -256,7 +256,8 @@ Code such as `grid.getData().getItemById(id)` assumes a DataView. Use the provid
 
 | Works with any provider | DataView only |
 | --- | --- |
-| Row, cell and hybrid selection models, cell range selector and decorator, row move managers (both), cell, context and header menus, header buttons, custom and auto tooltips, cell copy manager, resizer, state | Row detail view (throws an error otherwise), draggable grouping, pager |
+| Row, cell and hybrid selection models, cell range selector and decorator, row move managers (both), cell, context and header menus, header buttons, custom and auto tooltips, cell copy manager, resizer, state | Draggable grouping, pager |
+| Row detail view: it follows rows by their key, so details stay on their rows through a provider sort or filter. On an index-keyed provider, pass `expandDetailView()` and the other item methods an item the plugin handed out (event args, `getExpandedRows()`) or the row key, and return the same item from `process`; a `keyVersion()` change collapses the open details | |
 | Checkbox select column (`applySelectOnAllPages` needs a DataView) | |
 | External copy manager: on arrays and DataViews it writes to the row items; on other providers it reads and writes through the provider, and an overflowing paste adds rows with `rowAdd(newRow())` | |
 
