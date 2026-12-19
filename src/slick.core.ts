@@ -1835,6 +1835,11 @@ function isRowKey(value: unknown): value is RowKey {
   return typeof value === 'number' || typeof value === 'string';
 }
 
+/** Whether a row item carries a usable id under `idProperty`. */
+function hasRowKeyId(item: unknown, idProperty: string): boolean {
+  return isPresent(item) && typeof item === 'object' && isRowKey((item as Record<string, any>)[idProperty]);
+}
+
 /**
  * The source-independent part of the built-in providers: column-index and column-object
  * addressing, row comparison and search, and row keys. Subclasses supply row access for their source.
@@ -2006,7 +2011,7 @@ export abstract class SlickBaseDataProvider<T = any> implements SlickDataProvide
   }
 
   protected detectRowKeyType(): RowKeyType {
-    return 'index';
+    return this.options.idProperty || hasRowKeyId(this.rowCount() ? this.rowData(0) : undefined, this.getIdProperty()) ? 'id' : 'index';
   }
 
   /** Linear scan; providers with an id index override this. */
@@ -2109,11 +2114,6 @@ export class SlickArrayDataProvider<T = any> extends SlickBaseDataProvider<T> {
       this.keysChanged();
     }
     return this.version;
-  }
-
-  protected detectRowKeyType(): RowKeyType {
-    const first = this.dataObject[0];
-    return (this.options.idProperty || (isPresent(first) && isRowKey(first[this.getIdProperty()]))) ? 'id' : 'index';
   }
 
   /** Lazy id map, checked on every hit and rebuilt on a stale hit or a miss, so outside changes to the array are picked up. */
@@ -2299,11 +2299,7 @@ export class SlickCustomDataViewDataProvider<T = any> extends SlickBaseDataProvi
   }
 
   protected detectRowKeyType(): RowKeyType {
-    if (this.options.idProperty || typeof this.dataObject.getRowById === 'function') {
-      return 'id';
-    }
-    const first = this.rowCount() ? this.rowData(0) as Record<string, any> : undefined;
-    return isPresent(first) && isRowKey(first?.[this.getIdProperty()]) ? 'id' : 'index';
+    return typeof this.dataObject.getRowById === 'function' ? 'id' : super.detectRowKeyType();
   }
 
   protected rowIndexFromId(key: RowKey) {
@@ -2369,6 +2365,21 @@ export class SlickDictDataProvider<T = any> extends SlickBaseDataProvider<T> {
 
   rowsRemove(_atIndex: number, _count: number) {
     this.unsupported('rowsRemove');
+  }
+
+  rowIndexFromKey(key: RowKey): number | undefined {
+    if (this.rowKeyType === 'id') {
+      return this.rowIndexFromId(key);
+    }
+    return key === this.dictRow ? this.dictRow : undefined;
+  }
+
+  protected detectRowKeyType(): RowKeyType {
+    return this.options.idProperty || hasRowKeyId(this.dataObject, this.getIdProperty()) ? 'id' : 'index';
+  }
+
+  protected rowIndexFromId(key: RowKey): number | undefined {
+    return isPresent(this.dataObject) && this.dataObject[this.getIdProperty()] === key ? this.dictRow : undefined;
   }
 
   protected checkRow(row: number) {
@@ -2571,16 +2582,50 @@ export class SlickRowKeySelection {
 }
 
 /**
- * Fills in index-keyed row-key methods on an external provider that predates them (e.g. an older
- * FlexTable adaptor). Members the provider already has are left alone. The default keys are view rows,
- * which is how the grid identified id-less rows before providers existed.
+ * Fills in row-key methods on an external provider that predates them (e.g. an older FlexTable adaptor).
+ * Members the provider already has are left alone. When the provider's rows are items that carry an id
+ * (the provider's `idProperty`, else its `getIdPropertyName()`, else `id`), the keys are those ids, as on a
+ * plain array or a DataView. Otherwise, and for rows without an id (group and totals rows), the keys are
+ * view rows, which is how the grid identified id-less rows before providers existed.
  */
 function withDefaultRowKeys<T>(provider: any): SlickDataProvider<T> {
   if (typeof provider.rowKey !== 'function') {
-    provider.rowKeyType = 'index';
-    provider.rowKey = (row: number) => row;
-    provider.rowIndexFromKey = (key: RowKey) =>
-      (typeof key === 'number' && Number.isInteger(key) && key >= 0 && key < provider.rowCount() ? key : undefined);
+    const idProperty = (): string => (typeof provider.idProperty === 'string' && provider.idProperty) || provider.getIdPropertyName?.() || 'id';
+    const itemAt = (row: number): unknown => (typeof provider.rowData === 'function' ? provider.rowData(row) : undefined);
+    let rowsById: Map<RowKey, number> | undefined;
+    const rowIndexFromId = (key: RowKey): number | undefined => {
+      const id = idProperty();
+      const cached = rowsById?.get(key);
+      if (cached !== undefined && cached < provider.rowCount() && (itemAt(cached) as Record<string, any> | undefined)?.[id] === key) {
+        return cached;
+      }
+      rowsById = new Map<RowKey, number>();
+      for (let i = 0, m = provider.rowCount(); i < m; i++) {
+        const value = (itemAt(i) as Record<string, any> | undefined)?.[id];
+        if (isRowKey(value) && !rowsById.has(value)) {
+          rowsById.set(value, i);
+        }
+      }
+      return rowsById.get(key);
+    };
+    const keyType = (): RowKeyType => (hasRowKeyId(provider.rowCount() ? itemAt(0) : undefined, idProperty()) ? 'id' : 'index');
+
+    Object.defineProperty(provider, 'rowKeyType', { get: keyType, configurable: true, enumerable: true });
+    provider.rowKey = (row: number): RowKey => {
+      if (keyType() === 'id') {
+        const id = (itemAt(row) as Record<string, any> | undefined)?.[idProperty()];
+        if (isRowKey(id)) {
+          return id;
+        }
+      }
+      return row;
+    };
+    provider.rowIndexFromKey = (key: RowKey): number | undefined => {
+      if (keyType() === 'id') {
+        return rowIndexFromId(key);
+      }
+      return typeof key === 'number' && Number.isInteger(key) && key >= 0 && key < provider.rowCount() ? key : undefined;
+    };
   }
   if (typeof provider.mapRowsToKeys !== 'function') {
     provider.mapRowsToKeys = SlickBaseDataProvider.prototype.mapRowsToKeys;

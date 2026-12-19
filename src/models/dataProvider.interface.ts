@@ -51,8 +51,8 @@ export interface SlickDataProvider<T = any> {
 
   colIndexFromName?: ((colName: string) => number | undefined) | null;
   colNameFromIndex?: ((colIndex: number) => string | undefined) | null;
-  colNameArray?: string[] | null;
-  colIndexesByName?: Record<string, number> | null;
+  colNameArray?: (() => string[]) | null;
+  colIndexesByName?: (() => Record<string, number>) | null;
 
   rowCount(): number;
   rowCountUnfiltered?(): number;

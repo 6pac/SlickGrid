@@ -30,8 +30,8 @@ Every `row` argument is a **view row**: the same index the grid passes to format
 | --- | --- | --- |
 | Plain array of items | `'plain javascript object'` | item `id` when items have one, else `'index'` |
 | `SlickDataView` | `'Slick.DataView'` | `'id'` (the DataView's `idProperty`) |
-| Custom data view (`getLength` / `getItem`) | `'Slick.CustomDataView'` | `'index'` |
-| Your own provider | its own string | its own |
+| Custom data view (`getLength` / `getItem`) | `'Slick.CustomDataView'` | `'id'` when it has `getRowById` or its items have an id, else `'index'` |
+| Your own provider | its own string | its own; if it has none, item ids when its rows carry one, else `'index'` |
 
 The built-in providers are created by `Slick.DataProviderFactory(source)`. Existing pages need no change: plain arrays, DataViews and custom data views behave as they did.
 
@@ -54,7 +54,7 @@ A view row index changes whenever you sort, filter or page. A **row key** does n
 - **Id-keyed** sources (`rowKeyType: 'id'`): the key is the item's id. This is the DataView.
 - **Index-keyed** sources (`rowKeyType: 'index'`): the key is the row's index in the underlying store, as in a table whose view is a `rowIndexMap` from view rows to store rows.
 
-Both kinds can coexist on one page. `provider.rowKey(row)` and `provider.rowIndexFromKey(key)` convert between the two. `Slick.RowIndexMapKeys` implements both for a `rowIndexMap` source. A provider without key methods gets view-row keys filled in. That is how the grid identified id-less rows before providers existed.
+Both kinds can coexist on one page. `provider.rowKey(row)` and `provider.rowIndexFromKey(key)` convert between the two. `Slick.RowIndexMapKeys` implements both for a `rowIndexMap` source. A provider without key methods gets them filled in. When its rows are items with an id (the provider's `idProperty`, else its `getIdPropertyName()`, else `id`), the keys are those ids. Otherwise they are view rows, which is how the grid identified id-less rows before providers existed. Rows without an id, such as group rows, are keyed by their view row either way.
 
 If a hard delete renumbers store indexes, the provider's `keyVersion()` changes. Any keys you hold must then be remapped, for example with `Slick.RowIndexMapKeys.remapAfterRemove(keys, removedKeys)`.
 

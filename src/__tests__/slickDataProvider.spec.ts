@@ -85,6 +85,40 @@ describe('DataProviderFactory', () => {
     expect(dp.mapKeysToRows!([2, 7, 0])).toEqual([2, 0]);
   });
 
+  it('gives an external provider without row keys id keys when its rows carry an id', () => {
+    const rows: any[] = [{ id: 'a' }, { __group: true }, { id: 'c' }];
+    const external: any = { dataProviderType: 'Flex.', rowCount: () => rows.length, rowData: (row: number) => rows[row] };
+    const dp = DataProviderFactory(external);
+    expect(dp.rowKeyType).toBe('id');
+    expect(dp.rowKey(0)).toBe('a');
+    expect(dp.rowKey(1)).toBe(1);
+    expect(dp.rowIndexFromKey('c')).toBe(2);
+    expect(dp.rowIndexFromKey('z')).toBeUndefined();
+
+    rows.reverse();
+    expect(dp.rowIndexFromKey('c')).toBe(0);
+    expect(dp.rowIndexFromKey('a')).toBe(2);
+    expect(dp.mapKeysToRows!(['a', 'z', 'c'])).toEqual([2, 0]);
+  });
+
+  it('reads the id property an external provider names, by member or by getIdPropertyName()', () => {
+    const rows = [{ id: 1, code: 'x' }, { id: 2, code: 'y' }];
+    const byMember: any = { dataProviderType: 'Flex.', idProperty: 'code', rowCount: () => 2, rowData: (row: number) => rows[row] };
+    expect(DataProviderFactory(byMember).rowKey(1)).toBe('y');
+    expect(byMember.rowIndexFromKey('x')).toBe(0);
+
+    const byMethod: any = { dataProviderType: 'Flex.', getIdPropertyName: () => 'code', rowCount: () => 2, rowData: (row: number) => rows[row] };
+    expect(DataProviderFactory(byMethod).rowKey(0)).toBe('x');
+  });
+
+  it('keeps index keys for an external provider whose rows are arrays or carry no id', () => {
+    const external: any = { dataProviderType: 'Flex.', rowCount: () => 2, rowData: (row: number) => [row, 'name'] };
+    const dp = DataProviderFactory(external);
+    expect(dp.rowKeyType).toBe('index');
+    expect(dp.rowKey(1)).toBe(1);
+    expect(dp.rowIndexFromKey(1)).toBe(1);
+  });
+
   it('returns an existing built-in provider as-is', () => {
     const dp = DataProviderFactory([{ id: 1 }]);
     expect(DataProviderFactory(dp)).toBe(dp);
@@ -586,6 +620,20 @@ describe('SlickDictDataProvider', () => {
     expect(() => dp.rowAdd({})).toThrow(/rowAdd\(\) is not supported by a 'dict' provider/);
     expect(() => dp.rowsAdd([{}])).toThrow(/rowsAdd/);
     expect(() => dp.rowsRemove(0, 1)).toThrow(/rowsRemove/);
+  });
+
+  it('keys its row by the dict id when it has one, and answers to its own dictRow', () => {
+    const dp = new SlickDictDataProvider({ id: 7, title: 'Form' }, undefined, { dictRow: 3 });
+    expect(dp.rowKeyType).toBe('id');
+    expect(dp.rowKey(3)).toBe(7);
+    expect(dp.rowIndexFromKey(7)).toBe(3);
+    expect(dp.rowIndexFromKey(3)).toBeUndefined();
+
+    const noId = new SlickDictDataProvider({ title: 'Form' }, undefined, { dictRow: 3 });
+    expect(noId.rowKeyType).toBe('index');
+    expect(noId.rowKey(3)).toBe(3);
+    expect(noId.rowIndexFromKey(3)).toBe(3);
+    expect(noId.rowIndexFromKey(0)).toBeUndefined();
   });
 });
 
