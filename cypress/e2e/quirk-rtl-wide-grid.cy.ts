@@ -5,6 +5,9 @@
  * negative scrollLeft. The visible column range must be measured from that edge by the distance
  * scrolled; otherwise a grid whose canvas is wider than about three viewports renders the far
  * end of the canvas and leaves the columns in view blank, even before it is scrolled.
+ *
+ * Which columns render is a unit test in src/__tests__/slickGrid-pinning-columns.spec.ts; this spec
+ * keeps the browser's native scroll and checks that each cell in view lines up with its header.
  */
 
 const COLS = 30;
@@ -47,7 +50,7 @@ const harnessHtml = `<!doctype html>
 </body>
 </html>`;
 
-describe('Quirk - wide right-to-left grids render the columns in view', { retries: 1 }, () => {
+describe('Quirk - wide right-to-left grids line up the columns in view', { retries: 1 }, () => {
   const grid = '#myGrid';
 
   const scenarios: Array<[string, Record<string, unknown>]> = [
@@ -63,7 +66,6 @@ describe('Quirk - wide right-to-left grids render the columns in view', { retrie
     cy.window().should((win: any) => {
       const doc = win.document;
       const viewport = doc.querySelector(`${grid} .slick-viewport`).getBoundingClientRect();
-      const blank: string[] = [];
       const misplaced: string[] = [];
       let inView = 0;
 
@@ -77,7 +79,7 @@ describe('Quirk - wide right-to-left grids render the columns in view', { retrie
         const id = header.getAttribute('data-id') as string;
         const cell = win.grid.getCellNode(ROW, win.grid.getColumnIndex(id));
         if (!cell) {
-          blank.push(id);
+          misplaced.push(`${id} (no cell)`);
           return;
         }
         const cellRect = cell.getBoundingClientRect();
@@ -87,7 +89,6 @@ describe('Quirk - wide right-to-left grids render the columns in view', { retrie
       });
 
       expect(inView, `${label}: several columns are in view`).to.be.greaterThan(3);
-      expect(blank, `${label}: columns in view without a rendered cell`).to.deep.eq([]);
       expect(misplaced, `${label}: cells not lined up with their header`).to.deep.eq([]);
     });
 
@@ -107,7 +108,7 @@ describe('Quirk - wide right-to-left grids render the columns in view', { retrie
   };
 
   scenarios.forEach(([name, options]) => {
-    it(`renders a cell for every column in view at the start, middle and end of the scroll ${name}`, () => {
+    it(`lines up every column in view with its header at the start, middle and end of the scroll ${name}`, () => {
       cy.intercept('GET', '/quirk-rtl-wide-grid-harness.html', {
         headers: { 'content-type': 'text/html' },
         body: harnessHtml,

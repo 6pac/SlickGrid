@@ -40,6 +40,14 @@ export interface CssStyleHash {
 }
 
 export interface GridOption<C extends BaseColumn = BaseColumn> {
+  /** Accessible name for the grid. */
+  ariaLabel?: string;
+  /** ID of the element that names the grid. */
+  ariaLabelledBy?: string;
+  /** Width change in pixels per arrow key press on a column resize handle. Defaults to 10. */
+  keyboardColumnResizeStep?: number;
+  /** Provides the accessible name for a column resize handle. */
+  columnResizeAriaLabelFormatter?: (column: C, width: number) => string;
   /** Defaults to `div.slick-cell.dnd, div.slick-cell.cell-reorder`, CSS selector of the closest cell ancestor that allows a row drag to start. */
   allowDragFromClosest?: string;
 

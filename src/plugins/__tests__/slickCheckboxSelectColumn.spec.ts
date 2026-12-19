@@ -288,6 +288,21 @@ describe('SlickCheckboxSelectColumn', () => {
     expect(setRows).toHaveBeenCalledWith([], 'click.cleanup');
   });
 
+  it('passes the grid row to a row-based selectableOverride when the selected rows change', () => {
+    gridStub.getDataLength = vi.fn(() => 4) as any;
+    gridStub.getSelectedRows = vi.fn(() => [0, 3]) as any;
+    gridStub.getDataItem = vi.fn((row: number) => ({ id: row })) as any;
+    const override = vi.fn((row: number) => row !== 0);
+    plugin = new SlickCheckboxSelectColumn({ selectableOverride: override });
+    plugin.init(gridStub);
+    const setRows = vi.spyOn(gridStub, 'setSelectedRows');
+
+    gridStub.onSelectedRowsChanged.notify({ rows: [0, 3], previousSelectedRows: [] } as any);
+
+    expect(override.mock.calls.map(c => c[0])).toEqual([0, 1, 2, 3, 0, 3]);
+    expect(setRows).toHaveBeenCalledWith([3], 'click.cleanup');
+  });
+
   it('updates the header checkbox when DataView selection ids change', () => {
     gridStub.getData = vi.fn(() => dataViewStub) as any;
     gridStub.getDataLength = vi.fn(() => 2) as any;
@@ -395,6 +410,36 @@ describe('SlickCheckboxSelectColumn', () => {
       gridStub.getSelectedRows = vi.fn(() => [0]) as any;
       gridStub.onSelectedRowsChanged.notify({ rows: [0], previousSelectedRows: [0, 1] } as any);
       expect(input.checked).toBe(false);
+    });
+
+    it('does not scan every row of an ungrouped DataView when the selected rows change', () => {
+      gridStub.getDataLength = vi.fn(() => 1000) as any;
+      gridStub.getDataItem = vi.fn((row: number) => ({ id: row })) as any;
+      gridStub.getSelectedRows = vi.fn(() => [0]) as any;
+      plugin = new SlickCheckboxSelectColumn({ hideInFilterHeaderRow: false });
+      plugin.init(gridStub);
+      const input = renderHeaderRowCell().querySelector<HTMLInputElement>('input')!;
+
+      gridStub.onSelectedRowsChanged.notify({ rows: [0], previousSelectedRows: [] } as any);
+
+      expect(gridStub.getDataItem).toHaveBeenCalledTimes(1);
+      expect(input.indeterminate).toBe(true);
+    });
+
+    it('leaves group rows of a grouped DataView out of the select all state', () => {
+      const groupedDataView = { ...dataViewStub, getGrouping: vi.fn(() => [{ getter: 'duration' }]) };
+      gridStub.getData = vi.fn(() => groupedDataView) as any;
+      gridStub.getDataLength = vi.fn(() => 3) as any;
+      gridStub.getDataItem = vi.fn((row: number) => row === 0 ? { __group: true } : { id: row }) as any;
+      gridStub.getSelectedRows = vi.fn(() => [1, 2]) as any;
+      plugin = new SlickCheckboxSelectColumn({ hideInFilterHeaderRow: false });
+      plugin.init(gridStub);
+      const input = renderHeaderRowCell().querySelector<HTMLInputElement>('input')!;
+
+      gridStub.onSelectedRowsChanged.notify({ rows: [1, 2], previousSelectedRows: [] } as any);
+
+      expect(input.checked).toBe(true);
+      expect(input.indeterminate).toBe(false);
     });
 
     it('syncs the filter header row checkbox when DataView selected ids change', () => {
@@ -717,10 +762,19 @@ describe('SlickCheckboxSelectColumn', () => {
       expect(event.stopImmediatePropagation).toHaveBeenCalled();
     });
 
-    it('ignores keys other than Space and Space on other columns', () => {
+    it('toggles a row using Enter on the selector cell', () => {
       plugin.init(gridStub);
       const setRows = vi.spyOn(gridStub, 'setSelectedRows');
-      const enter = Object.assign(new SlickEventData(), { which: 13, preventDefault: vi.fn() });
+      const event = Object.assign(new SlickEventData(), { which: 13, preventDefault: vi.fn(), stopImmediatePropagation: vi.fn() });
+      gridStub.onKeyDown.notify({ cell: 0, row: 1 } as any, event);
+      expect(setRows).toHaveBeenCalledWith([1], 'click.toggle');
+      expect(event.preventDefault).toHaveBeenCalled();
+    });
+
+    it('ignores unrelated keys and Space on other columns', () => {
+      plugin.init(gridStub);
+      const setRows = vi.spyOn(gridStub, 'setSelectedRows');
+      const enter = Object.assign(new SlickEventData(), { which: 65, preventDefault: vi.fn() });
       const space = Object.assign(new SlickEventData(), { which: 32, preventDefault: vi.fn() });
 
       gridStub.onKeyDown.notify({ cell: 0, row: 1 } as any, enter);

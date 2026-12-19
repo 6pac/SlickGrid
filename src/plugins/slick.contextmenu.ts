@@ -206,6 +206,18 @@ export class SlickContextMenu implements SlickPlugin {
     this._gridUid = grid.getUID() || '';
     Utils.addSlickEventPubSubWhenDefined(grid.getPubSubService(), this);
     this._handler.subscribe(this._grid.onContextMenu, this.handleOnContextMenu.bind(this));
+    this._handler.subscribe(this._grid.onKeyDown, (event, args) => {
+      if (this._grid.getColumns()[args.cell]?.cellMenu && this._grid.getPluginByName('CellMenu')) {
+        return;
+      }
+      const menuEvent = Utils.createKeyboardCellMenuEvent(this._grid, event, args.row, args.cell);
+      if (menuEvent) {
+        this.handleOnContextMenu(menuEvent as DOMMouseOrTouchEvent<HTMLDivElement>, { ...args } as MenuCommandItemCallbackArgs);
+        if (this._menuElm?.isConnected) {
+          this.focusKeyboardMenu(this._menuElm);
+        }
+      }
+    });
     if (this._contextMenuProperties.hideMenuOnScroll) {
       this._handler.subscribe(this._grid.onScroll, this.destroyMenu.bind(this));
     }
@@ -606,6 +618,7 @@ export class SlickContextMenu implements SlickPlugin {
       // if the item is hidden then add the hidden css class
       if ((item as MenuCommandItem | MenuOptionItem).hidden) {
         liElm.classList.add('slick-context-menu-item-hidden');
+        liElm.ariaHidden = 'true';
       }
 
       if ((item as MenuCommandItem | MenuOptionItem).cssClass) {
@@ -669,6 +682,7 @@ export class SlickContextMenu implements SlickPlugin {
         }
 
         liElm.classList.add('slick-submenu-item');
+        liElm.setAttribute('aria-haspopup', 'menu');
         liElm.appendChild(chevronElm);
         continue;
       }
@@ -676,7 +690,8 @@ export class SlickContextMenu implements SlickPlugin {
   }
 
   protected handleMenuItemClick(item: MenuCommandItem | MenuOptionItem | 'divider', type: MenuType, level = 0, e: DOMMouseOrTouchEvent<HTMLDivElement>) {
-    if ((item as never)?.[type] !== undefined && item !== 'divider' && !item.disabled && !(item as MenuCommandItem | MenuOptionItem).divider && this._currentCell !== undefined && this._currentRow !== undefined) {
+    const hasSubMenu = item !== 'divider' && !!((item as MenuCommandItem).commandItems || (item as MenuOptionItem).optionItems);
+    if ((hasSubMenu || (item as never)?.[type] !== undefined) && item !== 'divider' && !item.disabled && !(item as MenuCommandItem | MenuOptionItem).divider && this._currentCell !== undefined && this._currentRow !== undefined) {
       if (type === 'option' && !this._grid.getEditorLock().commitCurrentEdit()) {
         return;
       }
@@ -691,7 +706,7 @@ export class SlickContextMenu implements SlickPlugin {
         cellValue = dataContext[columnDef.field];
       }
 
-      if (optionOrCommand !== undefined && !(item as any)[`${type}Items`]) {
+      if (!hasSubMenu) {
         // user could execute a callback through 2 ways
         // via the onCommand event and/or an action callback
         const callbackArgs = {
@@ -715,13 +730,16 @@ export class SlickContextMenu implements SlickPlugin {
         if (!e.defaultPrevented) {
           this.destroyMenu(e, { cell, row });
         }
-      } else if ((item as MenuCommandItem).commandItems || (item as MenuOptionItem).optionItems) {
-        this.repositionSubMenu(item, type, level, e);
       } else {
-        this.destroySubMenus();
+        this.repositionSubMenu(item, type, level, e);
       }
       this._lastMenuTypeClicked = type;
     }
+  }
+
+  protected focusKeyboardMenu(menu: HTMLElement, parentItem?: HTMLElement) {
+    const origin = { grid: this._grid, row: this._currentRow, cell: this._currentCell };
+    Utils.focusCellMenu(menu, origin, (event) => this.destroyMenu(event, origin), parentItem);
   }
 
   protected repositionSubMenu(item: MenuCommandItem | MenuOptionItem | 'divider', type: MenuType, level: number, e: DOMMouseOrTouchEvent<HTMLDivElement>) {
@@ -735,6 +753,10 @@ export class SlickContextMenu implements SlickPlugin {
     subMenuElm.style.display = 'block';
     document.body.appendChild(subMenuElm);
     this.repositionMenu(e, subMenuElm);
+    const itemNode = e.target.closest<HTMLElement>('.slick-context-menu-item');
+    if (e.detail === 0 && itemNode && itemNode.ownerDocument.activeElement === itemNode) {
+      this.focusKeyboardMenu(subMenuElm, itemNode);
+    }
   }
 
   /**

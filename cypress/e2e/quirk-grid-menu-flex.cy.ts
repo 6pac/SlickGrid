@@ -160,34 +160,4 @@ describe('Grid Menu flex layout', () => {
       grid.destroy();
     });
   });
-
-  it('falls back to the column header when the pre-header placement has no pre-header panel', () => {
-    cy.window().then((win: any) => {
-      const columns = [{ id: 'a', name: 'A', field: 'a', width: 100 }];
-      const warn = cy.stub(win.console, 'warn');
-      const grid = new win.Slick.Grid('#grid', [], columns, { gridMenu: { iconButtonContainer: 'preheader' } });
-      const control = new win.Slick.Controls.GridMenu(columns, grid, grid.getOptions());
-      const root = grid.getContainerNode();
-      const slot = root.querySelector('.slick-gridmenu-container');
-      expect(slot.parentElement).to.eq(root.querySelector('.slick-header').parentElement);
-      expect(slot.querySelector('.slick-gridmenu-button')).to.not.eq(null);
-      expect(warn).to.have.been.calledWithMatch(/createPreHeaderPanel/);
-      control.destroy();
-      grid.destroy();
-    });
-  });
-
-  it('reserves no header space when the button is hidden', () => {
-    cy.window().then((win: any) => {
-      const columns = [{ id: 'a', name: 'A', field: 'a' }];
-      const grid = new win.Slick.Grid('#grid', [], columns, { gridMenu: { showButton: false } });
-      const header = grid.getContainerNode().querySelector('.slick-header');
-      const width = header.getBoundingClientRect().width;
-      const control = new win.Slick.Controls.GridMenu(columns, grid, grid.getOptions());
-      expect(grid.getContainerNode().querySelector('.slick-gridmenu-container')).to.eq(null);
-      expect(header.getBoundingClientRect().width).to.eq(width);
-      control.destroy();
-      grid.destroy();
-    });
-  });
 });

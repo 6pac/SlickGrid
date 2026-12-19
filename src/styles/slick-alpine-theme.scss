@@ -233,6 +233,7 @@
 }
 
 .slick-resizable-handle {
+  touch-action: none;
   position: absolute;
   font-size: 0.1px;
   display: block;

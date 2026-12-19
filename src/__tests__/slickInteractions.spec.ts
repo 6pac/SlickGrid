@@ -436,8 +436,103 @@ describe('Resizable class', () => {
     expect(rsz).toBeTruthy();
   });
 
+  it.each(['pointerup', 'pointercancel', 'destroy'])('batches pointer moves and handles %s before the next frame', (end) => {
+    const frames: FrameRequestCallback[] = [];
+    const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => frames.push(callback) - 1);
+    const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => undefined);
+    const calls: Array<number | string> = [];
+    const dispatch = (type: string, clientX: number, pointerId = 1) => {
+      const event = new PointerEvent(type, { clientX, pointerId, isPrimary: true });
+      (type === 'pointerdown' ? containerElement : document).dispatchEvent(event);
+    };
+    try {
+      rsz = Resizable({
+        resizeableElement: containerElement,
+        resizeableHandleElement: containerElement,
+        batchPointerMoves: true,
+        onResize: (event) => { calls.push((event as PointerEvent).clientX); },
+        onResizeEnd: () => { calls.push('end'); },
+      });
+      dispatch('pointerdown', 10);
+      dispatch('pointermove', 20);
+      dispatch('pointermove', 30);
+      dispatch('pointermove', 90, 2);
+      expect(frames).toHaveLength(1);
+      expect(calls).toEqual([]);
+      frames[0](0);
+      expect(calls).toEqual([30]);
+
+      dispatch('pointermove', 40);
+      dispatch('pointermove', 50);
+      if (end === 'destroy') {
+        rsz.destroy();
+      } else {
+        dispatch(end, 50);
+      }
+      expect(cancel).toHaveBeenCalledWith(1);
+      expect(calls).toEqual(end === 'destroy' ? [30] : [30, 50, 'end']);
+      dispatch('pointermove', 60);
+      expect(frames).toHaveLength(2);
+    } finally {
+      rsz?.destroy();
+      request.mockRestore();
+      cancel.mockRestore();
+    }
+  });
+
   it('should throw when instantiating without a valid handle resizeable element', () => {
     expect(() => Resizable({} as any)).toThrow('[Slick.Resizable] You did not provide a valid html element that will be used for the handle to resize.');
+  });
+
+  it('ignores rejected and unrelated pointer interactions and releases capture', () => {
+    const start = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    const move = vi.fn();
+    const end = vi.fn();
+    const release = vi.fn();
+    containerElement.hasPointerCapture = vi.fn().mockReturnValue(true);
+    containerElement.releasePointerCapture = release;
+    rsz = Resizable({ resizeableElement: containerElement, resizeableHandleElement: containerElement, batchPointerMoves: true, onResizeStart: start, onResize: move, onResizeEnd: end });
+    const pointer = (type: string, pointerId: number, options: PointerEventInit = {}) =>
+      new PointerEvent(type, { pointerId, isPrimary: true, ...options });
+    containerElement.dispatchEvent(pointer('pointerdown', 1, { button: 2 }));
+    containerElement.dispatchEvent(pointer('pointerdown', 1, { isPrimary: false }));
+    expect(start).not.toHaveBeenCalled();
+    containerElement.dispatchEvent(pointer('pointerdown', 1));
+    document.dispatchEvent(pointer('pointermove', 1));
+    expect(move).not.toHaveBeenCalled();
+    containerElement.dispatchEvent(pointer('pointerdown', 1));
+    containerElement.dispatchEvent(pointer('pointerdown', 2));
+    containerElement.dispatchEvent(new MouseEvent('mousedown'));
+    document.dispatchEvent(pointer('pointerup', 2));
+    expect(end).not.toHaveBeenCalled();
+    document.dispatchEvent(pointer('pointerup', 1));
+    expect(release).toHaveBeenCalledWith(1);
+    expect(end).toHaveBeenCalledOnce();
+  });
+
+  it('delivers pointer movement immediately when animation frames are unavailable', () => {
+    const request = window.requestAnimationFrame;
+    Object.defineProperty(window, 'requestAnimationFrame', { configurable: true, value: undefined });
+    const move = vi.fn();
+    try {
+      rsz = Resizable({ resizeableElement: containerElement, resizeableHandleElement: containerElement, batchPointerMoves: true, onResize: move });
+      containerElement.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, isPrimary: true }));
+      document.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, pointerType: 'touch', clientX: 25 }));
+      expect(move).toHaveBeenCalledOnce();
+      expect(move.mock.calls[0][0].clientX).toBe(25);
+      document.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1 }));
+    } finally {
+      rsz?.destroy();
+      Object.defineProperty(window, 'requestAnimationFrame', { configurable: true, writable: true, value: request });
+    }
+  });
+
+  it('does not start legacy resizing when the start callback rejects it', () => {
+    const move = vi.fn();
+    rsz = Resizable({ resizeableElement: containerElement, resizeableHandleElement: containerElement, onResizeStart: () => false, onResize: move });
+    containerElement.dispatchEvent(new MouseEvent('mousedown'));
+    document.body.dispatchEvent(new MouseEvent('mousemove'));
+    expect(move).not.toHaveBeenCalled();
   });
 
   it('should trigger resize callbacks on start, move and end interactions', () => {

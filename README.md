@@ -12,7 +12,7 @@
 ## This is the 6pac SlickGrid repo
 
 This is the main 'base' SlickGrid repository.
-For a more fully assembled library with built-in features and framework support, take a look at [Slickgrid-Universal](https://github.com/ghiscoding/slickgrid-universal) which also has official wrappers for Angular, React, and Vue.
+For a more fully assembled library with built-in features and framework support, take a look at [Slickgrid-Universal](https://github.com/ghiscoding/slickgrid-universal) which also has official wrappers for Angular, React, Vue and Svelte.
 
 This repo builds on the legacy of the [mleibman/SlickGrid](https://github.com/mleibman/SlickGrid) original project, which stopped being updated in 2014.
 
@@ -62,12 +62,12 @@ There are multiple ways to use and install SlickGrid, you can use it as a standa
 
 ```sh
 # Alpine style from CDN
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/slickgrid@5.17.0/dist/styles/css/slick-alpine-theme.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/slickgrid@6.1.0/dist/styles/css/slick-alpine-theme.min.css">
 
 # standalone scripts (IIFE) from CDN
-<script src="https://cdn.jsdelivr.net/npm/slickgrid@5.17.0/dist/browser/slick.core.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/slickgrid@5.17.0/dist/browser/slick.interactions.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/slickgrid@5.17.0/dist/browser/slick.grid.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/slickgrid@6.1.0/dist/browser/slick.core.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/slickgrid@6.1.0/dist/browser/slick.interactions.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/slickgrid@6.1.0/dist/browser/slick.grid.min.js"></script>
 <script>
   const grid = new Slick.Grid("#myGrid", dataView, columns, options);
 </script>

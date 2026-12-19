@@ -384,7 +384,7 @@ describe('SlickGrid unified pinning', () => {
   });
 
   it('keeps docking wrappers presentational around the one semantic grid tree', () => {
-    createGrid({ pinning: { columns: { left: ['a'], right: ['d'] }, rows: { top: [0] } } });
+    createGrid({ pinning: { columns: { left: ['c'], right: ['d'] }, rows: { top: [0] } } });
 
     const headerRoot = container.querySelector<HTMLElement>('.slick-header-columns-root')!;
     const dockedRow = container.querySelector<HTMLElement>('.slick-docking-overlay .slick-row[data-row="0"]')!;
@@ -403,9 +403,11 @@ describe('SlickGrid unified pinning', () => {
     const cells = [...dockedRow.querySelectorAll<HTMLElement>('[role="gridcell"]')];
     expect(cells.length).toBeGreaterThan(0);
     expect(cells.every((cell) => !cell.hasAttribute('aria-hidden'))).toBe(true);
+    expect(headers.map((header) => header.dataset.id)).toEqual(['c', 'a', 'b', 'd']);
+    const expectedAriaIndexes = ['2', '3', '1', '4'];
     cells.forEach((cell) => {
-      const cellIndex = [...cell.classList].find((className) => /^l\d+$/.test(className))!;
-      expect(cell.getAttribute('aria-colindex')).toBe(`${Number(cellIndex.slice(1)) + 1}`);
+      const columnClass = [...cell.classList].find((className) => /^l\d+$/.test(className))!;
+      expect(cell.getAttribute('aria-colindex')).toBe(expectedAriaIndexes[Number(columnClass.slice(1))]);
     });
   });
 
@@ -1460,7 +1462,7 @@ describe('SlickGrid unified pinning', () => {
 
   it('covers legacy resize calculations and column cache cleanup paths', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const slickGrid = createGrid({ forceFitColumns: true, autoScrollOnColumnResize: false, pinning: { columns: { right: ['c'] } } });
+    const slickGrid = createGrid({ forceFitColumns: true, autoScrollOnColumnResize: false, pinning: { columns: { right: ['d'] } } });
     const internals = slickGrid as any;
     slickGrid.getColumns().forEach((column) => {
       column.resizable = true;
@@ -1491,10 +1493,13 @@ describe('SlickGrid unified pinning', () => {
     container.dispatchEvent(down);
     document.body.dispatchEvent(moveLeft);
     document.body.dispatchEvent(moveRight);
+    document.body.dispatchEvent(up);
     middleHandle.dispatchEvent(down);
     container.dispatchEvent(down);
     document.body.dispatchEvent(moveLeft);
+    expect(slickGrid.getColumns().map((column) => column.width)).toEqual([100, 100, 50, 150]);
     document.body.dispatchEvent(moveRight);
+    expect(slickGrid.getColumns().map((column) => column.width)).toEqual([100, 100, 150, 50]);
     document.body.dispatchEvent(up);
 
     internals._options.forceFitColumns = false;
@@ -2061,6 +2066,39 @@ describe('SlickGrid unified pinning', () => {
     expect(regions.right.style.width).toBe('80px');
   });
 
+  it.each([false, true])('scopes the live resize offset to right-pinned cells until release (rtl=%s)', (rtl) => {
+    const slickGrid = createGrid({
+      rtl,
+      autoScrollOnColumnResize: false,
+      syncColumnCellResize: true,
+      pinning: { columns: { left: ['a'], right: ['d'] }, rows: { top: [0], bottom: [2] } },
+    });
+    const internals = slickGrid as any;
+    internals.viewportW = 240;
+    Object.defineProperty(internals._viewportNode, 'clientWidth', { configurable: true, value: 240 });
+    Object.defineProperty(internals._dockingHorizontalScroller, 'clientWidth', { configurable: true, value: 240 });
+    for (const header of container.querySelectorAll('.slick-header-column')) {
+      Object.defineProperty(header, 'offsetWidth', { configurable: true, value: 80 });
+    }
+    internals.updateCanvasWidth(true);
+    const offset = '--slick-docking-row-right-offset';
+    const resizeStyle = internals.resizeRightOffsetRule.style;
+    const handle = slickGrid.getHeaderColumn('a')!.querySelector('.slick-resizable-handle')!;
+    handle.dispatchEvent(new MouseEvent('mousedown', { clientX: 100 }));
+    try {
+      for (const delta of [10, 20, 5]) {
+        document.body.dispatchEvent(new MouseEvent('mousemove', { clientX: 100 + (rtl ? -delta : delta) }));
+        expect(slickGrid.getColumns()[0].width).toBe(80 + delta);
+        expect(container.style.getPropertyValue(offset)).toBe(rtl ? '80px' : '-80px');
+        expect(resizeStyle.getPropertyValue(offset)).toBe(`${(rtl ? 1 : -1) * (80 + delta)}px`);
+      }
+    } finally {
+      document.body.dispatchEvent(new MouseEvent('mouseup'));
+    }
+    expect(resizeStyle.getPropertyValue(offset)).toBe('');
+    expect(container.style.getPropertyValue(offset)).toBe(rtl ? '85px' : '-85px');
+  });
+
   it('keeps sticky cell geometry synchronized during column resize', () => {
     const resizableStickyColumns = columns.map((column, index) => ({
       ...column,
@@ -2078,10 +2116,13 @@ describe('SlickGrid unified pinning', () => {
     Object.defineProperty(mouseMove, 'pageX', { configurable: true, value: 110 });
 
     resizeHandle.dispatchEvent(mouseDown);
-    document.body.dispatchEvent(mouseMove);
-
-    expect(applyColumnWidthsSpy).toHaveBeenCalled();
-    expect(updateStickyColumnTransformsSpy).toHaveBeenCalled();
+    try {
+      document.body.dispatchEvent(mouseMove);
+      expect(applyColumnWidthsSpy).toHaveBeenCalled();
+      expect(updateStickyColumnTransformsSpy).toHaveBeenCalled();
+    } finally {
+      document.body.dispatchEvent(new MouseEvent('mouseup', { clientX: 110 }));
+    }
   });
 
   it('defers a single-viewport render until the scheduled render callback runs', () => {
@@ -2321,16 +2362,37 @@ describe('SlickGrid unified pinning', () => {
     expect((leftOnlyGrid as any)._viewportNode).toBeTruthy();
   });
 
-  it('reserves horizontal scrollbar height during a resize with docking overflow', () => {
-    const slickGrid = createGrid({ pinning: { columns: { left: 0 } } });
+  it('reserves and restores viewport height as a column resize changes horizontal overflow', () => {
+    const slickGrid = createGrid({
+      autoScrollOnColumnResize: false,
+      devMode: { containerClientWidth: 360 },
+      pinning: { columns: { left: 0 } },
+    });
     const internals = slickGrid as any;
-    Object.defineProperty(internals._viewportNode, 'clientWidth', { configurable: true, value: 100 });
+    const viewport = slickGrid.getViewportNode()!;
+    const scroller = container.querySelector<HTMLElement>('.slick-docking-horizontal-scroller')!;
+    Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 360 });
+    container.querySelectorAll('.slick-header-column').forEach((header) => {
+      Object.defineProperty(header, 'offsetWidth', { configurable: true, value: 80 });
+    });
     internals.scrollbarDimensions = { width: 15, height: 15 };
-    const initialViewportHeight = internals.viewportH;
-
     slickGrid.resizeCanvas();
+    const initialViewportHeight = internals.viewportH;
+    expect(scroller.style.height).toBe('0px');
 
-    expect(internals.viewportH).toBeLessThanOrEqual(initialViewportHeight);
+    const handle = slickGrid.getHeaderColumn('b')!.querySelector('.slick-resizable-handle')!;
+    handle.dispatchEvent(new MouseEvent('mousedown', { clientX: 100 }));
+    try {
+      document.body.dispatchEvent(new MouseEvent('mousemove', { clientX: 180 }));
+      expect(scroller.style.height).toBe('15px');
+      expect(internals.viewportH).toBe(initialViewportHeight - 15);
+
+      document.body.dispatchEvent(new MouseEvent('mousemove', { clientX: 100 }));
+      expect(scroller.style.height).toBe('0px');
+      expect(internals.viewportH).toBe(initialViewportHeight);
+    } finally {
+      document.body.dispatchEvent(new MouseEvent('mouseup', { clientX: 100 }));
+    }
   });
   it('resizes the canvas when proxy scrollbar height reservation changes', () => {
     const slickGrid = createGrid({ pinning: { columns: { left: 0 } } });

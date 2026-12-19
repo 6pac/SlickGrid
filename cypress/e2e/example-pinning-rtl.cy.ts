@@ -68,13 +68,17 @@ describe('Example - Pinned and Sticky Columns (RTL)', { retries: 1 }, () => {
   });
 
   it('docks a sticky column inside the leading pinned band once it is reached', () => {
-    cy.get(`${grid} .slick-header-column[data-id="priority"]`).should('not.have.class', 'slick-column-sticky');
+    const priorityHeader = `${grid} .slick-header-column[data-id="priority"]`;
+    cy.get(priorityHeader).should('not.have.class', 'slick-column-sticky');
+    cy.get(priorityHeader).should('have.attr', 'aria-colindex', '5');
 
     scrollToEnd();
 
     cy.get(`${grid} .slick-header-column[data-id="priority"]`)
       .should('have.class', 'slick-column-sticky')
       .and('have.class', 'slick-column-pinned-left');
+    cy.get(priorityHeader).should('have.attr', 'aria-colindex', '3');
+    cy.get(`${grid} .slick-row[data-row="0"] .sticky-candidate`).should('have.attr', 'aria-colindex', '3');
 
     // It sits immediately inside the permanently pinned pair, not outside the viewport.
     headerBox('priority').then((sticky: any) => {

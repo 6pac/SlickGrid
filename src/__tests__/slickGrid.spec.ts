@@ -125,6 +125,54 @@ describe('SlickGrid core file', () => {
     expect(grid.getGridPosition()).toBeTruthy();
   });
 
+  it('keeps keyboard focus on the active cell through navigation and rerendering', () => {
+    const columns = [{ id: 'a', field: 'a', name: 'A' }, { id: 'b', field: 'b', name: 'B' }] as Column[];
+    grid = new SlickGrid(container, [{ a: 'first', b: 'second' }], columns, defaultOptions);
+    grid.setActiveCell(0, 0);
+    grid.focus();
+    expect(document.activeElement).toBe(grid.getCellNode(0, 0));
+    grid.navigateRight();
+    expect(document.activeElement).toBe(grid.getCellNode(0, 1));
+    grid.invalidateRow(0);
+    grid.render();
+    expect(document.activeElement).toBe(grid.getCellNode(0, 1));
+  });
+
+  it('keeps keyboard focus in the grid when the row holding the focused active cell is removed', () => {
+    const columns = [{ id: 'a', field: 'a', name: 'A' }] as Column[];
+    grid = new SlickGrid(container, [{ a: 'first' }, { a: 'second' }], columns, defaultOptions);
+    grid.setActiveCell(1, 0);
+    grid.focus();
+    expect(document.activeElement).toBe(grid.getCellNode(1, 0));
+
+    grid.setData([{ a: 'first' }], true);
+
+    expect(document.activeElement).not.toBe(document.body);
+    expect(container.contains(document.activeElement)).toBe(true);
+  });
+
+  it('labels each column header by its name, with an ID reference free of whitespace', () => {
+    const columns = [{ id: 'first name', field: 'firstName', name: 'First Name' }] as Column[];
+    grid = new SlickGrid(container, [], columns, defaultOptions);
+    const header = container.querySelector('[role="columnheader"]')!;
+    const labelledBy = header.getAttribute('aria-labelledby')!;
+
+    expect(labelledBy).not.toMatch(/\s/);
+    expect(document.getElementById(labelledBy)?.textContent).toBe('First Name');
+  });
+
+  it('counts visible columns in ARIA positions and supports grid naming', () => {
+    const columns = [{ id: 'a', name: 'A', hidden: true }, { id: 'b', field: 'b', name: 'B' }] as Column[];
+    grid = new SlickGrid(container, [{ b: 'value' }], columns, { ...defaultOptions, ariaLabel: 'Records' });
+    expect(container.getAttribute('aria-label')).toBe('Records');
+    expect(container.getAttribute('aria-colcount')).toBe('1');
+    expect(container.querySelector('[role="columnheader"]')?.getAttribute('aria-colindex')).toBe('1');
+    expect(grid.getCellNode(0, 1)?.getAttribute('aria-colindex')).toBe('1');
+    grid.setOptions({ ariaLabel: '', ariaLabelledBy: 'caption' });
+    expect(container.hasAttribute('aria-label')).toBe(false);
+    expect(container.getAttribute('aria-labelledby')).toBe('caption');
+  });
+
   it('should be able to instantiate SlickGrid without DataView and always show vertical scroll', () => {
     const columns = [{ id: 'firstName', field: 'firstName', name: 'First Name' }] as Column[];
     grid = new SlickGrid<any, Column>('#myGrid', [], columns, { ...defaultOptions, alwaysShowVerticalScroll: true });
@@ -860,7 +908,7 @@ describe('SlickGrid core file', () => {
       grid.render();
       expect(grid.getCellNode(0, 0)?.getAttribute('aria-selected')).toBe('true');
       selectionModel.setSelectedRanges([]);
-      expect(grid.getCellNode(0, 0)?.getAttribute('aria-selected')).toBeNull();
+      expect(grid.getCellNode(0, 0)?.getAttribute('aria-selected')).toBe('false');
     });
 
     it('clears aria-selected and the selected class on a row that was rendered after the selection was made', () => {
@@ -878,7 +926,7 @@ describe('SlickGrid core file', () => {
 
       selectionModel.setSelectedRanges([]);
 
-      expect(cellOfRow1().getAttribute('aria-selected')).toBeNull();
+      expect(cellOfRow1().getAttribute('aria-selected')).toBe('false');
       expect(cellOfRow1().classList.contains('selected')).toBe(false);
       expect(grid.getSelectedRows()).toEqual([]);
     });
@@ -896,7 +944,7 @@ describe('SlickGrid core file', () => {
 
       selectionModel.setSelectedRanges([new SlickRange(1, 0)]);
 
-      expect(grid.getCellNode(0, 0)?.hasAttribute('aria-selected')).toBe(false);
+      expect(grid.getCellNode(0, 0)?.getAttribute('aria-selected')).toBe('false');
       expect(fragment.classList.contains('selected')).toBe(false);
       expect(grid.getCellNode(1, 0)?.getAttribute('aria-selected')).toBe('true');
     });
@@ -914,7 +962,7 @@ describe('SlickGrid core file', () => {
       expect(grid.getCellNode(0, 0)?.getAttribute('aria-selected')).toBe('true');
 
       selectionModel.setSelectedRanges([]);
-      expect(grid.getCellNode(0, 0)?.getAttribute('aria-selected')).toBeNull();
+      expect(grid.getCellNode(0, 0)?.getAttribute('aria-selected')).toBe('false');
     });
 
     describe('Cell selection drag handle', () => {
@@ -4212,6 +4260,35 @@ describe('SlickGrid core file', () => {
         { id: 0, firstName: 'John', lastName: 'Doe', age: 30 },
         { id: 1, firstName: 'Jane', lastName: 'Doe', age: 28 },
       ];
+
+      it.each([false, true])('updates cell widths once per drag move without measuring headers (forceFitColumns=%s)', (forceFitColumns) => {
+        grid = new SlickGrid(container, data, columns.map((column) => ({ ...column })), {
+          ...defaultOptions,
+          forceFitColumns,
+          syncColumnCellResize: true,
+          autoScrollOnColumnResize: false,
+        });
+        grid.init();
+        for (const header of container.querySelectorAll('.slick-header-column')) {
+          Object.defineProperty(header, 'offsetWidth', { configurable: true, value: 100 });
+        }
+        const header = container.querySelector<HTMLElement>('.slick-header-column')!;
+        const handle = header.querySelector<HTMLElement>('.slick-resizable-handle')!;
+        const measure = vi.spyOn(header, 'getBoundingClientRect');
+        const applyWidths = vi.spyOn(grid as any, 'applyColumnWidths');
+        handle.dispatchEvent(new MouseEvent('mousedown', { clientX: 100 }));
+        try {
+          for (const clientX of [104, 108, 102]) {
+            document.body.dispatchEvent(new MouseEvent('mousemove', { clientX }));
+            expect(header.style.width).toBe(`${clientX - grid.getHeaderColumnWidthDiff()}px`);
+          }
+          expect(measure).not.toHaveBeenCalled();
+          expect(applyWidths).toHaveBeenCalledTimes(3);
+        } finally {
+          document.body.dispatchEvent(new MouseEvent('mouseup'));
+        }
+        expect(grid.getColumnById('firstName')?.width).toBe(102);
+      });
 
       it('should resize should not go through when column has an editor', () => {
         grid = new SlickGrid<any, Column>(container, data, columns, { ...defaultOptions, forceFitColumns: false });

@@ -6,6 +6,9 @@
  * grid scrolls, exactly like a pinned column without the flag. The flag alone must not route any
  * part of the column onto the sticky transform path. Covers the boundary form of `pinning.columns`,
  * the column-level `pinned` property, and pinning a sticky column at runtime.
+ *
+ * The band, region and class checks are unit tests in src/__tests__/slickGrid-pinning-columns.spec.ts;
+ * this spec keeps the rendered positions before and after a scroll.
  */
 
 const harnessHtml = `<!doctype html>
@@ -73,26 +76,17 @@ const harnessHtml = `<!doctype html>
       out.push((ok ? 'PASS ' : 'FAIL ') + name + ': ' + label + (detail ? ' [' + detail + ']' : ''));
     }
     function parts(index) {
-      var cell = host.querySelector('.slick-row[data-row="3"] .slick-cell.l' + index);
       return {
         header: left(grid.getHeaderColumn(index), host),
         filter: left(host.querySelector('.slick-headerrow-column.l' + index), host),
-        cell: left(cell, host),
-        region: cell && cell.parentElement ? cell.parentElement.className.split(' ')[0] : null,
-        pinnedCell: !!cell && cell.classList.contains('slick-cell-pinned-left'),
-        pinnedHeader: grid.getHeaderColumn(index).classList.contains('slick-column-pinned-left')
+        cell: left(host.querySelector('.slick-row[data-row="3"] .slick-cell.l' + index), host)
       };
     }
-    var pinned = grid.getPinnedColumns('left').map(function (c) { return c.id; }).join(',');
-    check('columns c0 and c1 are the left band', pinned === 'c0,c1', pinned);
 
     var before = parts(1);
     check('header, filter cell and body cell share one position before scrolling',
       before.header === 100 && before.filter === 100 && before.cell === 100,
       'header ' + before.header + ' filter ' + before.filter + ' cell ' + before.cell);
-    check('the body cell renders in the pinned-left region', before.region === 'slick-pinned-left-cells', String(before.region));
-    check('the body cell carries slick-cell-pinned-left', before.pinnedCell);
-    check('the header carries slick-column-pinned-left', before.pinnedHeader);
 
     scrollTo(grid, 500);
     var after = parts(1);

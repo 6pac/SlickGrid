@@ -12,8 +12,25 @@ describe('Quirk - the proxy scrollbar never paints over the last row', () => {
     return { viewportHeight: vp.height, viewportBottom: vp.bottom, trackHeight: hs.height, trackTop: hs.top };
   };
 
-  const mouse = (win: any, type: string, x: number, y: number, buttons = 1) =>
-    new win.MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, buttons, view: win });
+  const pointer = (win: any, type: string, x: number, y: number, buttons = 1) =>
+    new win.PointerEvent(type, {
+      bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, buttons, pointerType: 'mouse', pointerId: 1, isPrimary: true,
+    });
+
+  const dragColumn = async (win: any, columnId: string, delta: number) => {
+    const header = win.grid.getHeaderColumn(columnId) as HTMLElement;
+    const handle = header.querySelector('.slick-resizable-handle') as HTMLElement;
+    const rect = handle.getBoundingClientRect();
+    const startX = rect.left + rect.width / 2;
+    const y = rect.top + rect.height / 2;
+
+    handle.dispatchEvent(pointer(win, 'pointerdown', startX, y));
+    win.document.body.dispatchEvent(pointer(win, 'pointermove', startX + delta, y));
+    await new Promise<void>((resolve) => win.requestAnimationFrame(() => resolve()));
+    const midDrag = measure(win);
+    win.document.body.dispatchEvent(pointer(win, 'pointerup', startX + delta, y, 0));
+    return midDrag;
+  };
 
   it('yields viewport height when a resize drag brings the track in, and takes it back', () => {
     cy.visit(`${Cypress.config('baseUrl')}/examples/example-pinning-columns-and-rows.html`);
@@ -34,18 +51,10 @@ describe('Quirk - the proxy scrollbar never paints over the last row', () => {
     });
 
     // Drag a header handle until the content is wider than the viewport.
-    cy.window().then((win: any) => {
+    cy.window().then(async (win: any) => {
       const columns = win.grid.getColumns();
-      const header = win.grid.getHeaderColumn(columns.find((column: any) => !column.pinned).id) as HTMLElement;
-      const handle = header.querySelector('.slick-resizable-handle') as HTMLElement;
-      const rect = handle.getBoundingClientRect();
-      const startX = rect.left + rect.width / 2;
-      const y = rect.top + rect.height / 2;
-
-      handle.dispatchEvent(mouse(win, 'mousedown', startX, y));
-      win.document.body.dispatchEvent(mouse(win, 'mousemove', startX + 600, y));
-      win.__midDrag = measure(win);
-      win.document.body.dispatchEvent(mouse(win, 'mouseup', startX + 600, y, 0));
+      const column = columns.find((col: any) => !col.pinned && col.resizable);
+      win.__midDrag = await dragColumn(win, column.id, 600);
     });
 
     cy.window().should((win: any) => {
@@ -60,11 +69,12 @@ describe('Quirk - the proxy scrollbar never paints over the last row', () => {
       expect(after.trackTop, 'still flush after mouseup').to.be.at.least(after.viewportBottom - 0.5);
     });
 
-    // Narrowing again returns the height to the viewport.
-    cy.window().then((win: any) => {
-      const columns = win.grid.getColumns();
-      columns.forEach((column: any) => (column.width = 40));
-      win.grid.setColumns(columns);
+    // Dragging the same column back returns the height during the drag.
+    cy.window().then(async (win: any) => {
+      const column = win.grid.getColumns().find((col: any) => !col.pinned && col.resizable);
+      const midDrag = await dragColumn(win, column.id, -600);
+      expect(midDrag.trackHeight, 'the track goes during the drag').to.eq(0);
+      expect(midDrag.viewportHeight, 'the viewport takes its height back during the drag').to.be.closeTo(narrowHeight, 0.5);
     });
     cy.window().should((win: any) => {
       const state = measure(win);
