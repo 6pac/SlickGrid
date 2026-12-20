@@ -1,16 +1,17 @@
 /**
  * Characterization of the grid's data seam across three sources: a plain array, a SlickDataView and a
- * hand-rolled custom view with no id property. Pins data accessors, the formatter contract, item metadata,
+ * minimal SlickBaseDataProvider subclass over items with no id property. Pins data accessors, the formatter contract, item metadata,
  * the item-convention editor calls, onCellChange and onAddNewRow payloads, row identity and aria-rowcount.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Column } from '../models';
+import { SlickBaseDataProvider } from '../slick.core';
 import { SlickGrid } from '../slick.grid';
 import { SlickDataView } from '../slick.dataview';
 import { TextEditor } from '../slick.editors';
 
 const ROWS = 30;
-type SourceKind = 'array' | 'dataview' | 'custom';
+type SourceKind = 'array' | 'dataview' | 'provider';
 
 interface SeamLog {
   formatterCalls: { args: any[] }[];
@@ -40,6 +41,23 @@ const metadataFor = (row: number) => {
   return null;
 };
 
+/** The smallest provider a user can bind: the stored items, read by row, with the test metadata. */
+class MinimalProvider extends SlickBaseDataProvider<any> {
+  dataProviderType = 'Test.MinimalProvider';
+
+  rowCount() {
+    return this.dataObject.length;
+  }
+
+  rowData(row: number) {
+    return this.dataObject[row];
+  }
+
+  rowMetadata(row: number) {
+    return metadataFor(row);
+  }
+}
+
 const makeSource = (kind: SourceKind): { source: any; items: any[] } => {
   if (kind === 'array') {
     const items = makeItems(true);
@@ -53,14 +71,11 @@ const makeSource = (kind: SourceKind): { source: any; items: any[] } => {
     return { source: dv, items: dv.getItems() };
   }
   const items = makeItems(false);
-  return {
-    source: { getLength: () => items.length, getItem: (i: number) => items[i], getItemMetadata: (row: number) => metadataFor(row) },
-    items,
-  };
+  return { source: new MinimalProvider(items), items };
 };
 
-describe.each<SourceKind>(['array', 'dataview', 'custom'])('SlickGrid data seam with a %s source', (kind) => {
-  const hasIds = kind !== 'custom';
+describe.each<SourceKind>(['array', 'dataview', 'provider'])('SlickGrid data seam with a %s source', (kind) => {
+  const hasIds = kind !== 'provider';
   let grid: SlickGrid<any, Column>;
   let container: HTMLDivElement;
   let source: any;

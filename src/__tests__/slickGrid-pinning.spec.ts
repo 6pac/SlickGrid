@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Column, GridOption } from '../models';
 import { SlickGrid } from '../slick.grid';
-import { Utils } from '../slick.core';
+import { SlickBaseDataProvider, Utils } from '../slick.core';
+import { SlickDataView } from '../slick.dataview';
 
 const columns: Column[] = [
   { id: 'a', field: 'a', name: 'A', width: 80 },
@@ -14,6 +15,19 @@ const data = [
   { id: 1, a: 'a1', b: 'b1', c: 'c1', d: 'd1' },
   { id: 2, a: 'a2', b: 'b2', c: 'c2', d: 'd2' },
 ];
+
+/** A provider that cannot report its row count, so metadata lookups fall back to the rendered rows. */
+class NoLengthProvider extends SlickBaseDataProvider<any> {
+  dataProviderType = 'Test.NoLengthProvider';
+
+  rowCount() {
+    return undefined as unknown as number;
+  }
+
+  rowData(row: number) {
+    return this.dataObject[row];
+  }
+}
 
 describe('SlickGrid unified pinning', () => {
   let grid: SlickGrid<any, Column> | undefined;
@@ -140,11 +154,9 @@ describe('SlickGrid unified pinning', () => {
   });
 
   it('renders and hit-tests a colspan crossing the leading pinned boundary in RTL', () => {
-    const spanData = {
-      getLength: () => data.length,
-      getItem: (row: number) => data[row],
+    const spanData = Object.assign([...data], {
       getItemMetadata: (row: number) => (row === 2 ? { columns: { 0: { colspan: 3, formatter: () => 'Spanned' } } } : undefined),
-    };
+    });
     const slickGrid = createGrid({ rtl: true, pinning: { columns: { left: ['a'], right: ['d'] } } }, columns, spanData as any);
     const row = container.querySelector<HTMLElement>('[data-row="2"]')!;
     const host = row.querySelector<HTMLElement>('.slick-pinned-left-cells .slick-cell.l0:not(.slick-cell-colspan-part)')!;
@@ -349,8 +361,10 @@ describe('SlickGrid unified pinning', () => {
   it('caches missing DataView row IDs and resolves them after the data changes', () => {
     const slickGrid = createGrid();
     const internals = slickGrid as any;
-    const getRowById = vi.fn().mockReturnValue(undefined);
-    internals.data = { getRowById, getLength: () => 1, getItem: () => ({}) };
+    const dataView = new SlickDataView({});
+    dataView.setItems([{ id: 0 }]);
+    const getRowById = vi.spyOn(dataView, 'getRowById').mockReturnValue(undefined);
+    internals.data = dataView;
 
     expect(internals.resolveDockingRowIndex('pending-row')).toBeUndefined();
     expect(internals.resolveDockingRowIndex('pending-row')).toBeUndefined();
@@ -608,9 +622,7 @@ describe('SlickGrid unified pinning', () => {
     container.style.height = '400px';
     document.body.appendChild(container);
     const groupedRows = [...data, { id: 3, a: 'total', b: 'total', c: 'total', d: 'total' }];
-    const groupedData = {
-      getLength: () => groupedRows.length,
-      getItem: (row: number) => groupedRows[row],
+    const groupedData = Object.assign([...groupedRows], {
       getItemMetadata: (row: number) =>
         row === 0
           ? {
@@ -627,7 +639,7 @@ describe('SlickGrid unified pinning', () => {
             : row === 3
               ? { cssClasses: 'slick-group-totals', isGroup: true }
               : undefined,
-    };
+    });
     grid = new SlickGrid(container, groupedData as any, columns.map((column) => ({ ...column })) as Column[], {
       devMode: {  },
       pinning: { columns: { left: ['b'], right: ['d'] } },
@@ -666,11 +678,9 @@ describe('SlickGrid unified pinning', () => {
 
   it('reuses rowspan intersection results until span metadata is invalidated or remapped', () => {
     let span = 2;
-    const spanData = {
-      getLength: () => data.length,
-      getItem: (row: number) => data[row],
+    const spanData = Object.assign([...data], {
       getItemMetadata: (row: number) => (row === 0 ? { columns: { 0: { rowspan: span } } } : undefined),
-    };
+    });
     const slickGrid = createGrid({ enableCellRowSpan: true }, columns, spanData as any);
     const internals = slickGrid as any;
     const row = container.querySelector<HTMLElement>('[data-row="1"]')!;
@@ -703,11 +713,9 @@ describe('SlickGrid unified pinning', () => {
     container.style.width = '800px';
     container.style.height = '400px';
     document.body.appendChild(container);
-    const spanData = {
-      getLength: () => data.length,
-      getItem: (row: number) => data[row],
+    const spanData = Object.assign([...data], {
       getItemMetadata: (row: number) => (row === 0 ? { columns: { 0: { colspan: columns.length, formatter: () => 'Spanned', rowspan: 2 } } } : undefined),
-    };
+    });
     grid = new SlickGrid(container, spanData as any, columns.map((column) => ({ ...column })) as Column[], {
       devMode: {  },
       enableCellRowSpan: true,
@@ -838,11 +846,9 @@ describe('SlickGrid unified pinning', () => {
   });
 
   it('mirrors CSS class overlays between a cross-band colspan host and its fragments', () => {
-    const spanData = {
-      getLength: () => data.length,
-      getItem: (row: number) => data[row],
+    const spanData = Object.assign([...data], {
       getItemMetadata: (row: number) => (row === 0 ? { columns: { 0: { colspan: columns.length } } } : undefined),
-    };
+    });
     const slickGrid = createGrid({ pinning: { columns: { left: ['a'], right: ['d'] } } } as GridOption, columns, spanData as any);
     const row = container.querySelector<HTMLElement>('[data-row="0"]')!;
     const host = row.querySelector<HTMLElement>('.slick-cell.l0:not(.slick-cell-colspan-part)')!;
@@ -882,11 +888,9 @@ describe('SlickGrid unified pinning', () => {
   it('rejects non-sequential pinning when an offscreen colspan crosses docking regions', () => {
     const invalidPinning = vi.fn();
     const manyRows = Array.from({ length: 40 }, (_, id) => ({ ...data[id % data.length], id }));
-    const spanData = {
-      getLength: () => manyRows.length,
-      getItem: (row: number) => manyRows[row],
+    const spanData = Object.assign([...manyRows], {
       getItemMetadata: (row: number) => (row === manyRows.length - 1 ? { columns: { 0: { colspan: 1 }, 1: { colspan: 3 } } } : undefined),
-    };
+    });
     container = document.createElement('div');
     container.style.width = '800px';
     container.style.height = '400px';
@@ -920,7 +924,7 @@ describe('SlickGrid unified pinning', () => {
     const internals = slickGrid as any;
     expect(internals.rowMetadataIndexes()).toEqual([]);
 
-    internals.data = { getItemMetadata: () => undefined };
+    internals.data = new NoLengthProvider([]);
     const cachedRows = Object.keys(internals.rowsCache).map(Number);
     expect(internals.rowMetadataIndexes()).toEqual(cachedRows);
   });
@@ -945,11 +949,9 @@ describe('SlickGrid unified pinning', () => {
 
   it('keeps bulk right pinning anchored at the selected colspan column', () => {
     const invalidPinning = vi.fn();
-    const spanData = {
-      getLength: () => data.length,
-      getItem: (row: number) => data[row],
+    const spanData = Object.assign([...data], {
       getItemMetadata: (row: number) => (row === 0 ? { columns: { 1: { colspan: 3 } } } : undefined),
-    };
+    });
     container = document.createElement('div');
     container.style.width = '800px';
     container.style.height = '400px';
@@ -1051,7 +1053,9 @@ describe('SlickGrid unified pinning', () => {
     expect(internals.resolveDockingRowIndex(1.5)).toBeUndefined();
     internals.data = [{ id: 'row-a' }];
     expect(internals.resolveDockingRowIndex('row-a')).toBe(0);
-    internals.data = { getRowById: vi.fn().mockReturnValueOnce(1).mockReturnValue(undefined), getLength: () => 2, getItem: () => ({}) };
+    const dataView = new SlickDataView({});
+    dataView.setItems([{ id: 'other' }, { id: 'from-view' }]);
+    internals.data = dataView;
     expect(internals.resolveDockingRowIndex('from-view')).toBe(1);
     expect(internals.resolveDockingRowIndex('missing')).toBeUndefined();
 

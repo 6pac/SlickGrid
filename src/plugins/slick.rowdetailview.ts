@@ -6,7 +6,6 @@ import {
 } from '../slick.core.js';
 import type {
   Column,
-  CustomDataView,
   FormatterResultWithHtml,
   GridOption,
   OnAfterRowDetailToggleArgs,
@@ -31,7 +30,7 @@ type RowId = number | string;
 type RowHeightProvider = NonNullable<GridOption['rowHeightProvider']>;
 
 /** The optional data provider methods the plugin uses when they exist (a SlickDataView has them all). */
-type RowDetailDataProvider = CustomDataView & {
+type RowDetailDataProvider = {
   getIdPropertyName?: () => string;
   getItemById?: (id: RowId) => any;
   getRowById?: (id: RowId) => number | undefined;

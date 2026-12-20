@@ -4,7 +4,7 @@ title: Data providers
 
 # Data providers
 
-The grid reads and writes every row through a **data provider**: one uniform API in front of whatever holds the data. A plain array, a `SlickDataView`, a custom data view, or your own store (such as a column-oriented table that never builds row objects) all look the same to the grid, its formatters, editors and plugins.
+The grid reads and writes every row through a **data provider**: one uniform API in front of whatever holds the data. A plain array, a `SlickDataView`, or your own store (such as a column-oriented table that never builds row objects) all look the same to the grid, its formatters, editors and plugins.
 
 Read this chapter when you feed the grid from something other than an array or a DataView, when you write formatters or editors that must work on any source, or when the console shows a `[SlickGrid deprecation]` message.
 
@@ -12,7 +12,7 @@ Read this chapter when you feed the grid from something other than an array or a
 
 ### There is always a provider
 
-You still pass data to the grid as before. The grid wraps it in a built-in provider, and `grid.getDataProvider()` returns it:
+You pass the grid a plain array, a `SlickDataView`, or a provider. The grid wraps an array or a DataView in a built-in provider and uses a provider as it is. Any other object is rejected (see [Your own source](#your-own-source)). Either way, `grid.getDataProvider()` returns it:
 
 ```ts
 const grid = new SlickGrid('#myGrid', items, columns, options);
@@ -30,14 +30,42 @@ Every `row` argument is a **view row**: the same index the grid passes to format
 | --- | --- | --- |
 | Plain array of items | `'plain javascript object'` | item `id` when items have one, else `'index'` |
 | `SlickDataView` | `'Slick.DataView'` | `'id'` (the DataView's `idProperty`) |
-| Custom data view (`getLength` / `getItem`) | `'Slick.CustomDataView'` | `'id'` when it has `getRowById` or its items have an id, else `'index'` |
 | Your own provider | its own string | its own; if it has none, item ids when its rows carry one, else `'index'` |
 
-The built-in providers are created by `Slick.DataProviderFactory(source)`. Existing pages need no change: plain arrays, DataViews and custom data views behave as they did.
+The built-in providers are created by `Slick.DataProviderFactory(source)`. The array and DataView providers are also exposed as `Slick.ArrayDataProvider` and `Slick.DataViewDataProvider` (`SlickArrayDataProvider` and `SlickDataViewDataProvider` in the ESM build).
 
-### Your own provider
+### Your own source
 
-To supply your own store, implement the `SlickDataProvider` interface and pass it as the `dataProvider` option:
+The grid binds only to an array, a DataView, or a provider. An object with `getLength()` and `getItem()` is not a source on its own. To bind anything else, extend `SlickBaseDataProvider` (`Slick.BaseDataProvider`). A subclass sets a `dataProviderType` string and implements `rowCount()` and `rowData(row)`:
+
+```ts
+class RowCacheProvider extends Slick.BaseDataProvider {
+  dataProviderType = 'app.RowCache';
+
+  rowCount() { return this.dataObject.total; }
+  rowData(row) { return this.dataObject.rows[row]; }
+  rowMetadata(row) { return this.dataObject.rows[row]?.isTotal ? { cssClasses: 'row-total' } : null; }
+}
+
+const grid = new SlickGrid('#myGrid', new RowCacheProvider(cache), columns, options);
+```
+
+The constructor stores its first argument as `this.dataObject`, which `getSourceObject()` returns. The base class supplies the rest of the provider API from the two methods. Override these where the defaults do not fit:
+
+| Method | Default |
+| --- | --- |
+| `rowMetadata(row)` | `null`: no item metadata |
+| `getValueByColName(row, field)` | `rowData(row)[field]`. Override it on a column store, so a cell is read without building a row |
+| `setValueByColName(row, field, value)` | writes to `rowData(row)`, so that must be the stored object |
+| `rowIsLoaded(row)` | `rowData(row)` is present. Override it on a lazy source |
+| `rowAdd`, `rowsAdd`, `rowsRemove`, `setRowProps` | throw "not supported" |
+| row keys (`rowKey`, `rowIndexFromKey`, …) | item ids when rows have an `id` (or the `idProperty` in the constructor's third argument, `options`), else the view row |
+
+The grid reads every cell of such a provider through `getValueByColObject()`, which calls `getValueByColName()`, and checks `rowIsLoaded()` before formatting a row. [Providing data to the grid](/in-depth/providing-data#_4-bind-your-own-source) has a column-store example.
+
+### A provider in the `dataProvider` option
+
+You can also pass the provider as the `dataProvider` option:
 
 ```ts
 const grid = new SlickGrid('#myGrid', myProvider, columns, { dataProvider: myProvider });
@@ -79,7 +107,7 @@ All built-in `Slick.Formatters` and `Slick.Editors`, and the composite editor, a
 
 ### Identifying the source
 
-The provider does not hide the raw data. `provider.getSourceObject()` returns the array, DataView, custom view or store behind it, and `provider.dataProviderType` says which. Compare it against `Slick.DataProviderType` (`Array`, `DataView`, `CustomDataView`, `Dict`, `Flex`):
+The provider does not hide the raw data. `provider.getSourceObject()` returns the array, DataView or store behind it, and `provider.dataProviderType` says which. Compare it against `Slick.DataProviderType` (`Array`, `DataView`, `Dict`, `Flex`) or your provider's own string:
 
 ```ts
 const provider = grid.getDataProvider();
@@ -270,7 +298,7 @@ Code such as `grid.getData().getItemById(id)` assumes a DataView. Use the provid
 
 ## See also
 
-- [Providing data to the grid](/in-depth/providing-data) — arrays, custom data views and item metadata.
+- [Providing data to the grid](/in-depth/providing-data) — arrays, DataViews, your own provider and item metadata.
 - [DataView](/in-depth/dataview)
 - [Formatters](/in-depth/formatters) and [Cell editors](/in-depth/custom-editors)
 - [Selection models](/in-depth/selection)

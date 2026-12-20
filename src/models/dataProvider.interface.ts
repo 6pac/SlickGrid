@@ -1,5 +1,6 @@
 import type { Column, FormatterResultWithHtml, FormatterResultWithText, ItemMetadata } from './index.js';
 import type { SlickGrid } from '../slick.grid.js';
+import type { SlickDataView } from '../slick.dataview.js';
 
 /**
  * A stable row identity. On an id-keyed source (`rowKeyType: 'id'`) it is the item's id property;
@@ -26,11 +27,14 @@ export interface DataProviderOption {
 }
 
 /** `dataProviderType` values of the built-in providers, plus the bf FlexTable classes' `'Flex.'`. */
-export type DataProviderTypeName = 'plain javascript object' | 'Slick.DataView' | 'Slick.CustomDataView' | 'dict' | 'Flex.';
+export type DataProviderTypeName = 'plain javascript object' | 'Slick.DataView' | 'dict' | 'Flex.';
+
+/** What a grid binds to: a plain array of items, a `SlickDataView`, or a data provider of your own. */
+export type GridDataSource<T = any> = T[] | SlickDataView<any> | SlickDataProvider<T>;
 
 /**
  * The uniform data API the grid reads and writes rows through, whatever the source:
- * a plain array, a Slick.DataView, a custom data view, or an external provider (e.g. a FlexTable adaptor).
+ * a plain array, a Slick.DataView, or an external provider (e.g. a FlexTable adaptor).
  * Every `row` argument is a view row index, the same index the grid passes to formatters and editors.
  */
 export interface SlickDataProvider<T = any> {
@@ -46,7 +50,7 @@ export interface SlickDataProvider<T = any> {
   /** Replaces the source object; the new source must be of the same type. */
   setSourceObject(dataObject: any): void;
 
-  /** The raw source object: the array, the DataView, the custom data view, the dict, or the external provider's own source. */
+  /** The raw source object: the array, the DataView, the dict, or the external provider's own source. */
   getSourceObject(): any;
 
   colIndexFromName?: ((colName: string) => number | undefined) | null;

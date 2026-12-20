@@ -1,7 +1,8 @@
 import type { Column, CssStyleHash, EditorArguments, ExcelCopyBufferOption, ExternalCopyClipCommand, SlickDataProvider, SlickPlugin } from '../models/index.js';
 import type { SlickGrid } from '../slick.grid.js';
 import {
-  SlickBaseDataProvider as SlickBaseDataProvider_,
+  SlickArrayDataProvider as SlickArrayDataProvider_,
+  SlickDataViewDataProvider as SlickDataViewDataProvider_,
   SlickDictDataProvider as SlickDictDataProvider_,
   SlickEvent as SlickEvent_,
   type SlickEventData,
@@ -11,7 +12,8 @@ import {
 } from '../slick.core.js';
 
 // for (iife) load Slick methods from global Slick object, or use imports for (esm)
-const SlickBaseDataProvider = IIFE_ONLY ? Slick.BaseDataProvider : SlickBaseDataProvider_;
+const SlickArrayDataProvider = IIFE_ONLY ? Slick.ArrayDataProvider : SlickArrayDataProvider_;
+const SlickDataViewDataProvider = IIFE_ONLY ? Slick.DataViewDataProvider : SlickDataViewDataProvider_;
 const SlickDictDataProvider = IIFE_ONLY ? Slick.DictProvider : SlickDictDataProvider_;
 const SlickEvent = IIFE_ONLY ? Slick.Event : SlickEvent_;
 const SlickEventHandler = IIFE_ONLY ? Slick.EventHandler : SlickEventHandler_;
@@ -108,11 +110,11 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
   }
 
   /**
-   * Whether the grid's provider holds its rows as live items (array, DataView, custom data view), so a value is read and
-   * written on the item as before; an external provider (e.g. FlexTable, whose rows are copies) is read and written through.
+   * Whether the grid's provider holds its rows as live items (array, DataView), so a value is read and written on the item
+   * as before; any other provider (e.g. FlexTable or a column store, whose rows may be copies) is read and written through.
    */
   protected hasLiveItems(provider: SlickDataProvider): boolean {
-    return provider instanceof SlickBaseDataProvider;
+    return provider instanceof SlickArrayDataProvider || provider instanceof SlickDataViewDataProvider;
   }
 
   /**

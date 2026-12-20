@@ -171,8 +171,9 @@ class SlickGrid<
 >
 ```
 
-1. **`TData`** is the row type. It drives the return types of `getDataItem`,
-   `getCellValue`, and the `field` typing on columns.
+1. **`TData`** is the row type. It drives the return types of `getDataItem` and
+   `getCellValue`, the type of the data source (`GridDataSource<TData>`: an array,
+   a `SlickDataView` or a data provider), and the `field` typing on columns.
 2. **`C`** lets you supply a `Column` interface that you have extended with extra
    properties.
 3. **`O`** lets you supply an extended `GridOption` interface.

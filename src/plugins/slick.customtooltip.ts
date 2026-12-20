@@ -1,4 +1,4 @@
-import type { AnyFormatter, CancellablePromiseWrapper, Column, CustomDataView, CustomTooltipOption, FormatterResultWithHtml, FormatterResultWithText, GridOption } from '../models/index.js';
+import type { AnyFormatter, CancellablePromiseWrapper, Column, CustomTooltipOption, FormatterResultWithHtml, FormatterResultWithText, GridOption } from '../models/index.js';
 import { BindingEventService as BindingEventService_, type SlickEventData, SlickEventHandler as SlickEventHandler_, Utils as Utils_ } from '../slick.core.js';
 import type { SlickGrid } from '../slick.grid.js';
 
@@ -90,7 +90,6 @@ export class SlickCustomTooltip {
   // protected props
   protected _cancellablePromise?: CancellablePromiseWrapper;
   protected _cellNodeElm?: HTMLDivElement;
-  protected _dataView?: CustomDataView | null;
   protected _grid!: SlickGrid;
   protected _gridOptions!: GridOption;
   protected _tooltipElm?: HTMLDivElement;
@@ -129,8 +128,6 @@ export class SlickCustomTooltip {
    */
   init(grid: SlickGrid) {
     this._grid = grid;
-    const _data = grid?.getData() || [];
-    this._dataView = Array.isArray(_data) ? null : _data as CustomDataView;
     this._gridOptions = (grid.getOptions() || {}) as GridOption;
     this._options = Utils.extend(true, {}, this._defaults, this._gridOptions.customTooltip, this.tooltipOptions);
     this._eventHandler
@@ -303,7 +300,7 @@ export class SlickCustomTooltip {
       const cell = (targetClassName && /l\d+/.exec(targetClassName || '')) ? this._grid.getCellFromEvent(e) : null;
 
       if (cell) {
-        const item = typeof this._dataView?.getItem === 'function' ? this._dataView.getItem(cell.row) : this._grid.getDataItem(cell.row);
+        const item = this._grid.getDataItem(cell.row);
         const columnDef = this._grid.getColumns()[cell.cell];
         this._cellNodeElm = this._grid.getCellNode(cell.row, cell.cell) as HTMLDivElement;
         this._cellTooltipOptions = Utils.extend(true, {}, this._options, columnDef?.customTooltip);

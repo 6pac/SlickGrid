@@ -4,7 +4,7 @@ import {
   DataProviderType,
   markDPFormatter,
   SlickArrayDataProvider,
-  SlickCustomDataViewDataProvider,
+  SlickBaseDataProvider,
   SlickDataViewDataProvider,
   SlickDictDataProvider,
   SlickRowIndexMapKeys,
@@ -30,13 +30,17 @@ function makeDataView(count = 10) {
   return dv;
 }
 
-function makeCustomView(items: any[], extra: Record<string, any> = {}) {
-  return {
-    getLength: () => items.length,
-    getItem: (i: number) => items[i],
-    getItemMetadata: (row: number) => (row === 1 ? { cssClasses: 'one' } : null),
-    ...extra,
-  };
+/** A minimal provider of your own: only `dataProviderType`, `rowCount()` and `rowData()`, the rest from the base class. */
+class RowsProvider<T = any> extends SlickBaseDataProvider<T> {
+  dataProviderType = 'Test.Rows';
+
+  rowCount() {
+    return this.dataObject.length;
+  }
+
+  rowData(row: number): T {
+    return this.dataObject[row];
+  }
 }
 
 describe('DataProviderFactory', () => {
@@ -55,10 +59,6 @@ describe('DataProviderFactory', () => {
   it('wraps a DataView-like object without a dataProviderType', () => {
     const dvLike = { getRowById: () => 0, getItemById: () => ({}), getIdPropertyName: () => 'id', getLength: () => 0, getItem: () => undefined };
     expect(DataProviderFactory(dvLike)).toBeInstanceOf(SlickDataViewDataProvider);
-  });
-
-  it('wraps a custom data view', () => {
-    expect(DataProviderFactory(makeCustomView([]))).toBeInstanceOf(SlickCustomDataViewDataProvider);
   });
 
   it('passes an external provider through as-is, keeping its own row keys', () => {
@@ -124,10 +124,22 @@ describe('DataProviderFactory', () => {
     expect(DataProviderFactory(dp)).toBe(dp);
   });
 
-  it('treats any other object as a custom data view, and throws on a non-object', () => {
-    expect(DataProviderFactory({})).toBeInstanceOf(SlickCustomDataViewDataProvider);
+  it('rejects an object without a dataProviderType, such as one with only getLength() and getItem()', () => {
+    expect(() => DataProviderFactory({ getLength: () => 1, getItem: () => ({}) })).toThrow(/unsupported data source: .*An object with getLength\(\)\/getItem\(\) is no longer accepted/);
+  });
+
+  it('rejects an empty object', () => {
+    expect(() => DataProviderFactory({})).toThrow(/unsupported data source/);
+  });
+
+  it('rejects a non-object', () => {
     expect(() => DataProviderFactory(null)).toThrow(/unsupported data source/);
     expect(() => DataProviderFactory(42)).toThrow(/unsupported data source/);
+  });
+
+  it('passes a subclass of SlickBaseDataProvider through as-is', () => {
+    const dp = new RowsProvider(makeItems(2));
+    expect(DataProviderFactory(dp)).toBe(dp);
   });
 });
 
@@ -510,78 +522,47 @@ describe('SlickDataViewDataProvider', () => {
   });
 });
 
-describe('SlickCustomDataViewDataProvider', () => {
-  it('reads through the view, preferring its getCellValue', () => {
-    const items = makeItems(3);
-    const dp = DataProviderFactory(makeCustomView(items), colName);
-    expect(dp.rowCount()).toBe(3);
-    expect(dp.rowData(1)).toBe(items[1]);
-    expect(dp.rowMetadata(1)).toEqual({ cssClasses: 'one' });
-    expect(dp.rowMetadata(0)).toBeNull();
+describe('SlickBaseDataProvider defaults', () => {
+  it('has no row metadata', () => {
+    expect(new RowsProvider(makeItems(2)).rowMetadata(1)).toBeNull();
+  });
+
+  it('reads a value from rowData()', () => {
+    const dp = new RowsProvider(makeItems(3), colName);
     expect(dp.getValueByColName(2, 'title')).toBe('Task 2');
+    expect(dp.getValueByColIndex(2, 2)).toBe(20);
     expect(dp.getValueByColName(7, 'title')).toBeUndefined();
-
-    const withCellValue = DataProviderFactory(makeCustomView(items, { getCellValue: (i: number, field: string) => `${field}@${i}` }));
-    expect(withCellValue.getValueByColName(2, 'title')).toBe('title@2');
-
-    const noMetadata = DataProviderFactory({ getLength: () => 1, getItem: () => ({}) });
-    expect(noMetadata.rowMetadata(0)).toBeNull();
   });
 
-  it('falls back to length and indexing when the view has no getLength or getItem', () => {
-    const arrayLike: any = { 0: { id: 'a', title: 'A' }, length: 1 };
-    const dp = DataProviderFactory(arrayLike);
-    expect(dp.rowCount()).toBe(1);
-    expect(dp.rowData(0)).toBe(arrayLike[0]);
-    expect(dp.getValueByColName(0, 'title')).toBe('A');
-    expect(dp.rowKey(0)).toBe('a');
-    expect(DataProviderFactory({ getItemMetadata: () => null }).rowCount()).toBe(0);
-  });
-
-  it('edits items in place but cannot add, remove or replace rows', () => {
+  it('writes a value to rowData()', () => {
     const items = makeItems(2);
-    const dp = DataProviderFactory(makeCustomView(items));
-    dp.setValueByColName(0, 'title', 'Edited');
+    new RowsProvider(items).setValueByColName(0, 'title', 'Edited');
     expect(items[0].title).toBe('Edited');
-    expect(() => dp.rowAdd({})).toThrow(/rowAdd\(\) is not supported by a 'Slick.CustomDataView' provider/);
-    expect(() => dp.rowsAdd([{}])).toThrow(/rowsAdd/);
-    expect(() => dp.rowsRemove(0, 1)).toThrow(/rowsRemove/);
-    expect(() => dp.setRowProps(0, {})).toThrow(/setRowProps/);
   });
 
-  it('is index-keyed when the items carry no ids', () => {
-    const dp = DataProviderFactory(makeCustomView(makeItems(3, false)));
-    expect(dp.rowKeyType).toBe('index');
-    expect(dp.rowKey(1)).toBe(1);
-    expect(dp.rowIndexFromKey(1)).toBe(1);
-    expect(DataProviderFactory(makeCustomView([])).rowKeyType).toBe('index');
+  it('does not support setRowProps, rowAdd, rowsAdd or rowsRemove', () => {
+    const dp = new RowsProvider(makeItems(2));
+    expect(() => dp.setRowProps(0, {})).toThrow(/setRowProps\(\) is not supported by a 'Test.Rows' provider/);
+    expect(() => dp.rowAdd({})).toThrow(/rowAdd\(\) is not supported by a 'Test.Rows' provider/);
+    expect(() => dp.rowsAdd([{}])).toThrow(/rowsAdd\(\) is not supported/);
+    expect(() => dp.rowsRemove(0, 1)).toThrow(/rowsRemove\(\) is not supported/);
   });
 
-  it('is id-keyed by item ids, by scanning when the view has no getRowById', () => {
+  it('is id-keyed when the rows carry ids', () => {
     const items = makeItems(3).map((item) => ({ ...item, id: `r${item.id}` }));
-    const dp = DataProviderFactory(makeCustomView(items));
+    const dp = new RowsProvider(items);
     expect(dp.rowKeyType).toBe('id');
     expect(dp.rowKey(2)).toBe('r2');
     expect(dp.rowIndexFromKey('r2')).toBe(2);
     expect(dp.rowIndexFromKey('nope')).toBeUndefined();
   });
 
-  it('uses the view getRowById and id property when it has them', () => {
-    const items = [{ code: 'a' }, { code: 'b' }];
-    const getRowById = vi.fn((id: string) => (id === 'b' ? 1 : undefined));
-    const dp = DataProviderFactory(makeCustomView(items, { getRowById, getIdPropertyName: () => 'code' }));
-    expect(dp).toBeInstanceOf(SlickCustomDataViewDataProvider);
-    expect(dp.rowKeyType).toBe('id');
-    expect(dp.rowKey(1)).toBe('b');
-    expect(dp.rowIndexFromKey('b')).toBe(1);
-    expect(dp.rowIndexFromKey('z')).toBeUndefined();
-    expect(getRowById).toHaveBeenCalledWith('b');
-  });
-
-  it('is id-keyed by an idProperty option', () => {
-    const dp = DataProviderFactory(makeCustomView([{ code: 'a' }]), undefined, { idProperty: 'code' });
-    expect(dp.rowKeyType).toBe('id');
-    expect(dp.rowIndexFromKey('a')).toBe(0);
+  it('is index-keyed when the rows carry no ids, or when there are no rows', () => {
+    const dp = new RowsProvider(makeItems(3, false));
+    expect(dp.rowKeyType).toBe('index');
+    expect(dp.rowKey(1)).toBe(1);
+    expect(dp.rowIndexFromKey(1)).toBe(1);
+    expect(new RowsProvider([]).rowKeyType).toBe('index');
   });
 });
 
@@ -820,14 +801,12 @@ describe('DataProviderType', () => {
     const array = makeItems(2);
     const dataView = new SlickDataView({ inlineFilters: false });
     dataView.setItems(makeItems(2));
-    const custom = { getLength: () => 1, getItem: () => ({ id: 1 }) };
     const dict = { a: 1 };
     const flex = { dataProviderType: 'Flex.', rowCount: () => 0 };
 
     const cases: Array<[any, string]> = [
       [array, DataProviderType.Array],
       [dataView, DataProviderType.DataView],
-      [custom, DataProviderType.CustomDataView],
       [flex, DataProviderType.Flex],
     ];
     cases.forEach(([source, type]) => {
@@ -838,6 +817,6 @@ describe('DataProviderType', () => {
     expect(DataProviderFactory(dataView, colName).getSourceObject()).toBe(dataView);
     expect(new SlickDictDataProvider(dict).dataProviderType).toBe(DataProviderType.Dict);
     expect(new SlickDictDataProvider(dict).getSourceObject()).toBe(dict);
-    expect(DataProviderType).toEqual({ Array: 'plain javascript object', DataView: 'Slick.DataView', CustomDataView: 'Slick.CustomDataView', Dict: 'dict', Flex: 'Flex.' });
+    expect(DataProviderType).toEqual({ Array: 'plain javascript object', DataView: 'Slick.DataView', Dict: 'dict', Flex: 'Flex.' });
   });
 });

@@ -1,10 +1,10 @@
 {
   "meta": {
-    "generatedAt": "2026-11-25T06:37:00.943Z",
+    "generatedAt": "2026-12-19T21:47:46.651Z",
     "repo": "/Users/benmc/Documents/Slickgrid-DataProvider/SlickGrid-6pac",
     "counts": {
-      "gridOptions": 120,
-      "gridOptionsWithDoc": 119,
+      "gridOptions": 124,
+      "gridOptionsWithDoc": 123,
       "gridOptionsWithDefault": 96,
       "columns": 53,
       "gridEvents": 63,
@@ -14,13 +14,37 @@
       "dataViewMethods": 67,
       "plugins": 20,
       "controls": 4,
-      "coreClasses": 22,
+      "coreClasses": 21,
       "editors": 8,
       "formatters": 5,
       "enums": 1
     }
   },
   "gridOptions": [
+    {
+      "name": "ariaLabel",
+      "type": "string",
+      "optional": true,
+      "description": "Accessible name for the grid."
+    },
+    {
+      "name": "ariaLabelledBy",
+      "type": "string",
+      "optional": true,
+      "description": "ID of the element that names the grid."
+    },
+    {
+      "name": "keyboardColumnResizeStep",
+      "type": "number",
+      "optional": true,
+      "description": "Width change in pixels per arrow key press on a column resize handle. Defaults to 10."
+    },
+    {
+      "name": "columnResizeAriaLabelFormatter",
+      "type": "(column: C, width: number) => string",
+      "optional": true,
+      "description": "Provides the accessible name for a column resize handle."
+    },
     {
       "name": "allowDragFromClosest",
       "type": "string",
@@ -3729,13 +3753,13 @@
     {
       "name": "setData",
       "group": "Column Management - Autosizing",
-      "signature": "setData(newData: CustomDataView<TData> | TData[], scrollToTop?: boolean): void",
+      "signature": "setData(newData: GridDataSource<TData>, scrollToTop?: boolean): void",
       "params": [
         {
           "name": "newData",
-          "type": "CustomDataView<TData> | TData[]",
+          "type": "GridDataSource<TData>",
           "optional": false,
-          "description": "New databinding source using a regular JavaScript array.. or a custom object exposing getItem(index) and getLength() functions."
+          "description": "New databinding source: a plain array, a SlickDataView, or a data provider."
         },
         {
           "name": "scrollToTop",
@@ -3797,7 +3821,7 @@
         }
       ],
       "returns": "TData[keyof TData]",
-      "description": "Returns the value of a single field for a given row index.\n\nWhen the databinding source is a `CustomDataView` that implements the optional\n`getCellValue(index, field)` accessor, that method is used directly. This allows\ncolumn-oriented (or otherwise non row-materializing) data sources to return a\nsingle cell value without first having to build a full row object via `getItem()`,\nwhich can be expensive when called repeatedly (e.g. during column content auto-sizing).\n\nFalls back to `getDataItem(i)[field]` for plain arrays or data sources that don't\nimplement `getCellValue`."
+      "description": "Returns the value of a single field for a given row index, read through the data provider's\n`getValueByColName(row, field)`, so a column-oriented provider never builds a row object for it."
     },
     {
       "name": "hasDataView",
@@ -4483,10 +4507,17 @@
     {
       "name": "invalidateRowHeights",
       "group": "Column Management - Autosizing",
-      "signature": "invalidateRowHeights(): void",
-      "params": [],
+      "signature": "invalidateRowHeights(rows?: number[]): void",
+      "params": [
+        {
+          "name": "rows",
+          "type": "number[]",
+          "optional": true,
+          "description": "- The rows whose height changed. When provided, only those rows are\nre-rendered and the other rendered rows are moved to their new positions; when omitted, the\nwhole grid is invalidated and re-rendered."
+        }
+      ],
       "returns": "void",
-      "description": "Invalidate all row heights (variable row height mode) and fully re-render the grid.\nCall this after the values driving `rowHeightProvider` (or, with the default provider, the\nitem metadata heights) have changed without a change in row count; the row position index\nis then rebuilt with the new heights."
+      "description": "Invalidate row heights (variable row height mode) and re-render.\nCall this after the values driving `rowHeightProvider` (or, with the default provider, the\nitem metadata heights) have changed without a change in row count; the row position index\nis then rebuilt with the new heights."
     },
     {
       "name": "updateRowCount",
@@ -5561,7 +5592,7 @@
       "signature": "getData(): U",
       "params": [],
       "returns": "U",
-      "description": "Returns an array of every data object, unless you're using DataView in which case it returns a DataView object."
+      "description": "Returns the databinding source: the array, the SlickDataView, or the data provider the grid was given."
     }
   ],
   "dataViewOptions": [
@@ -8346,6 +8377,78 @@
           "description": "",
           "methods": [
             {
+              "name": "createKeyboardCellMenuEvent",
+              "group": "",
+              "signature": "createKeyboardCellMenuEvent(grid: SlickGrid, event: SlickEventData, row: number, cell: number, allowEnter?): MouseEvent | undefined",
+              "params": [
+                {
+                  "name": "grid",
+                  "type": "SlickGrid",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "event",
+                  "type": "SlickEventData",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "cell",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "allowEnter",
+                  "type": "",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "MouseEvent | undefined",
+              "description": "Give a keyboard-opened menu the same cell anchor as a pointer-opened menu."
+            },
+            {
+              "name": "focusCellMenu",
+              "group": "",
+              "signature": "focusCellMenu(menu: HTMLElement, origin: { grid: SlickGrid; row: number; cell: number }, close: (event: SlickEventData) => void, parentItem?: HTMLElement): void",
+              "params": [
+                {
+                  "name": "menu",
+                  "type": "HTMLElement",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "origin",
+                  "type": "{ grid: SlickGrid; row: number; cell: number }",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "close",
+                  "type": "(event: SlickEventData) => void",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "parentItem",
+                  "type": "HTMLElement",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "void",
+              "description": "Enable keyboard interaction on a menu opened from a grid cell or another menu."
+            },
+            {
               "name": "isFunction",
               "group": "",
               "signature": "isFunction(obj: any)",
@@ -9325,7 +9428,7 @@
         },
         {
           "name": "SlickBaseDataProvider",
-          "description": "The source-independent part of the built-in providers: column-index and column-object\naddressing, row comparison and search, and row keys. Subclasses supply row access for their source.",
+          "description": "Base class of the built-in providers, and the way to bind any other source to a grid: column-index and\ncolumn-object addressing, row comparison and search, and row keys. A subclass sets `dataProviderType` and\nimplements `rowCount()` and `rowData(row)`; it overrides `rowMetadata()` for item metadata, `getValueByColName()`\nto read a cell without building a row (a column-oriented store), and the add/remove methods if its rows can change.",
           "methods": [
             {
               "name": "rowCount",
@@ -9353,17 +9456,17 @@
             {
               "name": "rowMetadata",
               "group": "",
-              "signature": "rowMetadata(row: number): ItemMetadata | null",
+              "signature": "rowMetadata(_row: number): ItemMetadata | null",
               "params": [
                 {
-                  "name": "row",
+                  "name": "_row",
                   "type": "number",
                   "optional": false,
                   "description": ""
                 }
               ],
               "returns": "ItemMetadata | null",
-              "description": ""
+              "description": "Item metadata of a row (row css classes, colspans, column overrides); none by default."
             },
             {
               "name": "getValueByColName",
@@ -9384,12 +9487,12 @@
                 }
               ],
               "returns": "any",
-              "description": ""
+              "description": "A row's value for a field. Reads `rowData(row)[colName]` by default: override it to read one cell without building a row."
             },
             {
               "name": "setValueByColName",
               "group": "",
-              "signature": "setValueByColName(row: number, colName: string, value: any): void",
+              "signature": "setValueByColName(row: number, colName: string, value: any)",
               "params": [
                 {
                   "name": "row",
@@ -9410,49 +9513,49 @@
                   "description": ""
                 }
               ],
-              "returns": "void",
-              "description": ""
+              "returns": "",
+              "description": "Writes a row's value for a field. Writes to `rowData(row)` by default, so the row object must be the stored one."
             },
             {
               "name": "setRowProps",
               "group": "",
-              "signature": "setRowProps(row: number, value: any): void",
+              "signature": "setRowProps(_row: number, _value: any)",
               "params": [
                 {
-                  "name": "row",
+                  "name": "_row",
                   "type": "number",
                   "optional": false,
                   "description": ""
                 },
                 {
-                  "name": "value",
+                  "name": "_value",
                   "type": "any",
                   "optional": false,
                   "description": ""
                 }
               ],
-              "returns": "void",
+              "returns": "",
               "description": ""
             },
             {
               "name": "rowAdd",
               "group": "",
-              "signature": "rowAdd(row: T, atIndex?: number, expandRowLists?: boolean): number",
+              "signature": "rowAdd(_row: T, _atIndex?: number, _expandRowLists?: boolean): number",
               "params": [
                 {
-                  "name": "row",
+                  "name": "_row",
                   "type": "T",
                   "optional": false,
                   "description": ""
                 },
                 {
-                  "name": "atIndex",
+                  "name": "_atIndex",
                   "type": "number",
                   "optional": true,
                   "description": ""
                 },
                 {
-                  "name": "expandRowLists",
+                  "name": "_expandRowLists",
                   "type": "boolean",
                   "optional": true,
                   "description": ""
@@ -9464,22 +9567,22 @@
             {
               "name": "rowsAdd",
               "group": "",
-              "signature": "rowsAdd(rows: T[], atIndex?: number, expandRowLists?: boolean): number",
+              "signature": "rowsAdd(_rows: T[], _atIndex?: number, _expandRowLists?: boolean): number",
               "params": [
                 {
-                  "name": "rows",
+                  "name": "_rows",
                   "type": "T[]",
                   "optional": false,
                   "description": ""
                 },
                 {
-                  "name": "atIndex",
+                  "name": "_atIndex",
                   "type": "number",
                   "optional": true,
                   "description": ""
                 },
                 {
-                  "name": "expandRowLists",
+                  "name": "_expandRowLists",
                   "type": "boolean",
                   "optional": true,
                   "description": ""
@@ -9491,22 +9594,22 @@
             {
               "name": "rowsRemove",
               "group": "",
-              "signature": "rowsRemove(atIndex: number, count: number): void",
+              "signature": "rowsRemove(_atIndex: number, _count: number)",
               "params": [
                 {
-                  "name": "atIndex",
+                  "name": "_atIndex",
                   "type": "number",
                   "optional": false,
                   "description": ""
                 },
                 {
-                  "name": "count",
+                  "name": "_count",
                   "type": "number",
                   "optional": false,
                   "description": ""
                 }
               ],
-              "returns": "void",
+              "returns": "",
               "description": ""
             },
             {
@@ -9553,7 +9656,7 @@
                 }
               ],
               "returns": "",
-              "description": ""
+              "description": "Whether a row's values can be read; true for every row in range by default. A provider that loads rows lazily overrides it."
             },
             {
               "name": "rowDataAsDict",
@@ -9924,6 +10027,21 @@
           "description": "Provider over a plain array of items (key/value objects).",
           "methods": [
             {
+              "name": "rowIsLoaded",
+              "group": "",
+              "signature": "rowIsLoaded(row: number)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": "A row is loaded when it has an item (a remote model leaves the rows it has not fetched empty)."
+            },
+            {
               "name": "rowCount",
               "group": "",
               "signature": "rowCount()",
@@ -10108,6 +10226,21 @@
           "name": "SlickDataViewDataProvider",
           "description": "Provider over a Slick.DataView, or any DataView-like object with the same id API. Rows are view rows;\nadds and removes go to the underlying items through their ids, then the DataView refreshes.",
           "methods": [
+            {
+              "name": "rowIsLoaded",
+              "group": "",
+              "signature": "rowIsLoaded(row: number)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": "A row is loaded when it has an item (a remote model leaves the rows it has not fetched empty)."
+            },
             {
               "name": "rowCount",
               "group": "",
@@ -10305,183 +10438,6 @@
           "events": []
         },
         {
-          "name": "SlickCustomDataViewDataProvider",
-          "description": "Provider over a custom data view (`getLength`/`getItem`/`getItemMetadata`): read and edit in place, no adds or\nremoves. Like the grid before providers, it falls back to `length` and `[row]` when the view lacks those methods.",
-          "methods": [
-            {
-              "name": "rowCount",
-              "group": "",
-              "signature": "rowCount(): number",
-              "params": [],
-              "returns": "number",
-              "description": ""
-            },
-            {
-              "name": "rowData",
-              "group": "",
-              "signature": "rowData(row: number): T",
-              "params": [
-                {
-                  "name": "row",
-                  "type": "number",
-                  "optional": false,
-                  "description": ""
-                }
-              ],
-              "returns": "T",
-              "description": ""
-            },
-            {
-              "name": "rowMetadata",
-              "group": "",
-              "signature": "rowMetadata(row: number): ItemMetadata | null",
-              "params": [
-                {
-                  "name": "row",
-                  "type": "number",
-                  "optional": false,
-                  "description": ""
-                }
-              ],
-              "returns": "ItemMetadata | null",
-              "description": ""
-            },
-            {
-              "name": "getValueByColName",
-              "group": "",
-              "signature": "getValueByColName(row: number, colName: string)",
-              "params": [
-                {
-                  "name": "row",
-                  "type": "number",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "colName",
-                  "type": "string",
-                  "optional": false,
-                  "description": ""
-                }
-              ],
-              "returns": "",
-              "description": ""
-            },
-            {
-              "name": "setValueByColName",
-              "group": "",
-              "signature": "setValueByColName(row: number, colName: string, value: any)",
-              "params": [
-                {
-                  "name": "row",
-                  "type": "number",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "colName",
-                  "type": "string",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "value",
-                  "type": "any",
-                  "optional": false,
-                  "description": ""
-                }
-              ],
-              "returns": "",
-              "description": ""
-            },
-            {
-              "name": "setRowProps",
-              "group": "",
-              "signature": "setRowProps(_row: number, _value: any)",
-              "params": [
-                {
-                  "name": "_row",
-                  "type": "number",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "_value",
-                  "type": "any",
-                  "optional": false,
-                  "description": ""
-                }
-              ],
-              "returns": "",
-              "description": ""
-            },
-            {
-              "name": "rowAdd",
-              "group": "",
-              "signature": "rowAdd(_row: T, _atIndex?: number): number",
-              "params": [
-                {
-                  "name": "_row",
-                  "type": "T",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "_atIndex",
-                  "type": "number",
-                  "optional": true,
-                  "description": ""
-                }
-              ],
-              "returns": "number",
-              "description": ""
-            },
-            {
-              "name": "rowsAdd",
-              "group": "",
-              "signature": "rowsAdd(_rows: T[], _atIndex?: number): number",
-              "params": [
-                {
-                  "name": "_rows",
-                  "type": "T[]",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "_atIndex",
-                  "type": "number",
-                  "optional": true,
-                  "description": ""
-                }
-              ],
-              "returns": "number",
-              "description": ""
-            },
-            {
-              "name": "rowsRemove",
-              "group": "",
-              "signature": "rowsRemove(_atIndex: number, _count: number)",
-              "params": [
-                {
-                  "name": "_atIndex",
-                  "type": "number",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "_count",
-                  "type": "number",
-                  "optional": false,
-                  "description": ""
-                }
-              ],
-              "returns": "",
-              "description": ""
-            }
-          ],
-          "events": []
-        },
-        {
           "name": "SlickDictDataProvider",
           "description": "One-row provider over a plain dict: the composite editor's form values, an add-new row edit, and a handy test double.\nIts single row is row 0, or the `dictRow` option (so an editor keeps its own `rowIndex`).",
           "methods": [
@@ -10668,6 +10624,21 @@
                 }
               ],
               "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowIndexFromKey",
+              "group": "",
+              "signature": "rowIndexFromKey(key: RowKey): number | undefined",
+              "params": [
+                {
+                  "name": "key",
+                  "type": "RowKey",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "number | undefined",
               "description": ""
             }
           ],
@@ -13869,7 +13840,7 @@
         "classes": [
           {
             "name": "SlickRowDetailView",
-            "description": "A plugin to add row detail panel\nOriginal StackOverflow question & article making this possible (thanks to violet313)\nhttps://stackoverflow.com/questions/10535164/can-slickgrids-row-height-be-dynamically-altered#29399927\nhttp://violet313.org/slickgrids/#intro\n\nUSAGE:\nAdd the slick.rowDetailView.(js|css) files and register the plugin with the grid.\nExpanded detail panels are absolutely positioned in the grid canvas so cells and rows do not clip their content.\n\nAVAILABLE ROW DETAIL OPTIONS:\n   cssClass:               A CSS class to be added to the row detail\n   expandedClass:          Extra classes to be added to the expanded Toggle\n   expandableOverride:     callback method that user can override the default behavior of making every row an expandable row (the logic to show or not the expandable icon).\n   collapsedClass:         Extra classes to be added to the collapse Toggle\n   loadOnce:               Defaults to false, when set to True it will load the data once and then reuse it.\n   preTemplate:            Template that will be used before the async process (typically used to show a spinner/loading)\n   postTemplate:           Template that will be loaded once the async function finishes\n   process:                Async server function call\n   panelRows:              Row count to use for the template panel\n   singleRowExpand:        Defaults to false, limit expanded row to 1 at a time.\n   useRowClick:            Boolean flag, when True will open the row detail on a row click (from any column), default to False\n   keyPrefix:              Defaults to '_', prefix used for all the plugin metadata added to the item object (meta e.g.: padding, collapsed, parent)\n   collapseAllOnSort:      Defaults to true, which will collapse all row detail views when user calls a sort. Unless user implements a sort to deal with padding\n   saveDetailViewOnScroll: Defaults to true, which will save the row detail view in a cache when it detects that it will become out of the viewport buffer\n   useSimpleViewportCalc:  Defaults to false, which will use simplified calculation of out or back of viewport visibility\n\nAVAILABLE PUBLIC METHODS:\n   init:                 initiliaze the plugin\n   expandableOverride:   callback method that user can override the default behavior of making every row an expandable row (the logic to show or not the expandable icon).\n   destroy:              destroy the plugin and it's events\n   collapseAll:          collapse all opened row detail panel\n   collapseDetailView:   collapse a row by passing the item object (row detail)\n   expandDetailView:     expand a row by passing the item object (row detail)\n   getColumnDefinition:  get the column definitions\n   getExpandedRows:      get all the expanded rows\n   getFilterItem:        takes in the item we are filtering and if it is an expanded row returns it's parents row to filter on\n   getOptions:           get current plugin options\n   resizeDetailView:     resize a row detail view, it will auto-calculate the number of rows it needs\n   saveDetailView:       save a row detail view content by passing the row object\n   setOptions:           set or change some of the plugin options\n\nTHE PLUGIN EXPOSES THE FOLLOWING SLICK EVENTS:\n   onAsyncResponse:  This event must be used with the \"notify\" by the end user once the Asynchronous Server call returns the item detail\n     Event args:\n       item:         Item detail returned from the async server call\n       detailView:   An explicit view to use instead of template (Optional)\n\n   onAsyncEndUpdate: Fired when the async response finished\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n\n   onBeforeRowDetailToggle: Fired before the row detail gets toggled\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n\n   onAfterRowDetailToggle: Fired after the row detail gets toggled\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n       expandedRows: Array of the Expanded Rows\n\n   onRowOutOfViewportRange: Fired after a row becomes out of viewport range (user can't see the row anymore)\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n       rowId:        Id of the Row object (datacontext) in the Grid\n       rowIndex:     Index of the Row in the Grid\n       expandedRows: Array of the Expanded Rows\n       rowIdsOutOfViewport: Array of the Out of viewport Range Rows\n\n   onRowBackToViewportRange: Fired after a row is back to viewport range (user can visually see the row detail)\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n       rowId:        Id of the Row object (datacontext) in the Grid\n       rowIndex:     Index of the Row in the Grid\n       expandedRows: Array of the Expanded Rows\n       rowIdsOutOfViewport: Array of the Out of viewport Range Rows",
+            "description": "A plugin to add row detail panel\nOriginal StackOverflow question & article making this possible (thanks to violet313)\nhttps://stackoverflow.com/questions/10535164/can-slickgrids-row-height-be-dynamically-altered#29399927\nhttp://violet313.org/slickgrids/#intro\n\nUSAGE:\nAdd the slick.rowDetailView.(js|css) files and register the plugin with the grid.\nAn expanded row is a single grid row whose height grows by the detail panel height. The plugin turns on the grid's\n`enableVariableRowHeight` and wraps its `rowHeightProvider`; the panel is rendered inside the row element, below the cells.\nNo item is inserted in, nor any property written to, the data: the plugin works with any data provider.\n\nAVAILABLE ROW DETAIL OPTIONS:\n   cssClass:               A CSS class to be added to the row detail\n   expandedClass:          Extra classes to be added to the expanded Toggle\n   expandableOverride:     callback method that user can override the default behavior of making every row an expandable row (the logic to show or not the expandable icon).\n   collapsedClass:         Extra classes to be added to the collapse Toggle\n   loadOnce:               Defaults to false, when set to True it will load the data once and then reuse it.\n   preTemplate:            Template that will be used before the async process (typically used to show a spinner/loading)\n   postTemplate:           Template that will be loaded once the async function finishes\n   process:                Async server function call\n   panelRows:              Panel size in template lines (see `RowDetailViewOption.panelRows`)\n   panelHeight:            Exact panel height in pixels (overrides panelRows)\n   maxRows:                Caps the panel height at maxRows * rowHeight\n   singleRowExpand:        Defaults to false, limit expanded row to 1 at a time.\n   useRowClick:            Boolean flag, when True will open the row detail on a row click (from any column), default to False\n   collapseAllOnSort:      (deprecated) Defaults to false, collapses all row detail views when the grid sorts\n   saveDetailViewOnScroll: Defaults to true, which will save the row detail view in a cache when it leaves the rendered range\n\nAVAILABLE PUBLIC METHODS:\n   init:                 initiliaze the plugin\n   expandableOverride:   callback method that user can override the default behavior of making every row an expandable row (the logic to show or not the expandable icon).\n   destroy:              destroy the plugin and it's events\n   collapseAll:          collapse all opened row detail panel\n   collapseDetailView:   collapse a row by passing the item object (row detail)\n   expandDetailView:     expand a row by passing the item object (row detail)\n   getColumnDefinition:  get the column definitions\n   getExpandedRows:      get all the expanded rows\n   isExpanded:           whether a row (item or id) is expanded\n   getOptions:           get current plugin options\n   resizeDetailView:     resize a row detail view to fit its content\n   saveDetailView:       save a row detail view content by passing the row object\n   setOptions:           set or change some of the plugin options\n\nTHE PLUGIN EXPOSES THE FOLLOWING SLICK EVENTS:\n   onAsyncResponse:  This event must be used with the \"notify\" by the end user once the Asynchronous Server call returns the item detail\n     Event args:\n       item:         Item detail returned from the async server call\n       detailView:   An explicit view to use instead of template (Optional)\n\n   onAsyncEndUpdate: Fired when the async response finished\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n\n   onBeforeRowDetailToggle: Fired before the row detail gets toggled\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n       expanded:     Whether the row is about to be expanded\n\n   onAfterRowDetailToggle: Fired after the row detail gets toggled\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n       expanded:     Whether the row is now expanded\n       expandedRows: Array of the Expanded Rows\n\n   onRowOutOfViewportRange: Fired after an expanded row stops being rendered (user can't see the row anymore)\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n       rowId:        Id of the Row object (datacontext) in the Grid\n       rowIndex:     Index of the Row in the Grid\n       expandedRows: Array of the Expanded Rows\n       rowIdsOutOfViewport: Array of the Out of viewport Range Rows\n\n   onRowBackToViewportRange: Fired after an expanded row is rendered again, with its panel in the DOM\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n       rowId:        Id of the Row object (datacontext) in the Grid\n       rowIndex:     Index of the Row in the Grid\n       expandedRows: Array of the Expanded Rows\n       rowIdsOutOfViewport: Array of the Out of viewport Range Rows",
             "methods": [
               {
                 "name": "init",
@@ -13934,13 +13905,13 @@
                     "name": "item",
                     "type": "any",
                     "optional": false,
-                    "description": ""
+                    "description": "- the row item"
                   },
                   {
                     "name": "isMultipleCollapsing",
                     "type": "",
                     "optional": true,
-                    "description": ""
+                    "description": "- when true, the caller refreshes the row heights once for all the collapsed rows"
                   }
                 ],
                 "returns": "",
@@ -13959,7 +13930,22 @@
                   }
                 ],
                 "returns": "",
-                "description": "Expand a detail row by providing the dataview item that is to be expanded"
+                "description": "Expand a detail row by providing the data item that is to be expanded"
+              },
+              {
+                "name": "isExpanded",
+                "group": "",
+                "signature": "isExpanded(itemOrId: any): boolean",
+                "params": [
+                  {
+                    "name": "itemOrId",
+                    "type": "any",
+                    "optional": false,
+                    "description": ""
+                  }
+                ],
+                "returns": "boolean",
+                "description": "Whether the row of an item (or a row id) is currently expanded"
               },
               {
                 "name": "saveDetailView",
@@ -13987,10 +13973,10 @@
               {
                 "name": "getExpandedRows",
                 "group": "",
-                "signature": "getExpandedRows()",
+                "signature": "getExpandedRows(): any[]",
                 "params": [],
-                "returns": "",
-                "description": "Return the currently expanded rows"
+                "returns": "any[]",
+                "description": "Return the items of the currently expanded rows, in expansion order"
               },
               {
                 "name": "resizeDetailView",
@@ -14005,7 +13991,7 @@
                   }
                 ],
                 "returns": "",
-                "description": "Resize the Row Detail View"
+                "description": "Resize the Row Detail View to the height of its content (capped by `maxRows`)"
               },
               {
                 "name": "getFilterItem",
@@ -14020,7 +14006,8 @@
                   }
                 ],
                 "returns": "",
-                "description": "Takes in the item we are filtering and if it is an expanded row returns it's parents row to filter on"
+                "description": "",
+                "deprecated": "The plugin no longer inserts padding rows in the data, so there is nothing to map: this returns the item unchanged.\nRemove the call from your filter."
               },
               {
                 "name": "expandableOverride",
@@ -14106,6 +14093,11 @@
                       "optional": false
                     },
                     {
+                      "name": "expanded",
+                      "type": "boolean",
+                      "optional": false
+                    },
+                    {
                       "name": "expandedRows",
                       "type": "Array<number | string>",
                       "optional": false
@@ -14128,6 +14120,11 @@
                     {
                       "name": "item",
                       "type": "any",
+                      "optional": false
+                    },
+                    {
+                      "name": "expanded",
+                      "type": "boolean",
                       "optional": false
                     },
                     {

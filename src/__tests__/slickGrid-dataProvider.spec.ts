@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Column, GridOption, SlickDataProvider } from '../models';
 import { SlickGrid } from '../slick.grid';
-import { DataProviderFactory, SlickArrayDataProvider, SlickDataViewDataProvider, SlickRowIndexMapKeys } from '../slick.core';
+import { DataProviderFactory, SlickArrayDataProvider, SlickBaseDataProvider, SlickDataViewDataProvider, SlickRowIndexMapKeys } from '../slick.core';
 import { SlickDataView } from '../slick.dataview';
 import { TextEditor as InputEditor } from '../slick.editors';
 
@@ -41,6 +41,40 @@ function makeIndexedProvider(count: number) {
   };
   const keys = new SlickRowIndexMapKeys(() => provider.rowIndexMap, () => provider.version);
   return provider;
+}
+
+/** A provider of your own over row objects, with only `dataProviderType`, `rowCount()` and `rowData()`. */
+class RowsProvider extends SlickBaseDataProvider {
+  dataProviderType = 'Test.Rows';
+
+  rowCount() {
+    return this.dataObject.length;
+  }
+
+  rowData(row: number) {
+    return this.dataObject[row];
+  }
+}
+
+/** A column-oriented provider: cells are read by `getValueByColName()` without building a row. */
+class ColumnStoreProvider extends SlickBaseDataProvider {
+  dataProviderType = 'Test.Columns';
+  columnValues: Record<string, any[]> = {
+    name: ['col 0', 'col 1', 'col 2'],
+    size: [5, 15, 25],
+  };
+
+  rowCount() {
+    return this.columnValues.name.length;
+  }
+
+  rowData(row: number) {
+    return { name: this.columnValues.name[row], size: this.columnValues.size[row] };
+  }
+
+  getValueByColName(row: number, colName: string) {
+    return this.columnValues[colName]?.[row];
+  }
 }
 
 describe('SlickGrid data provider wiring', () => {
@@ -234,6 +268,37 @@ describe('SlickGrid data provider wiring', () => {
     });
   });
 
+  describe('providers extending SlickBaseDataProvider', () => {
+    it('renders a grid bound to a subclass with only rowCount() and rowData()', () => {
+      const g = createGrid(new RowsProvider(makeItems(3)));
+      g.render();
+      expect(g.getCellNode(1, 0)?.textContent).toBe('row 1');
+    });
+
+    it('renders a column store through getValueByColName()', () => {
+      const provider = new ColumnStoreProvider(null);
+      const g = createGrid(provider);
+      g.render();
+      expect(g.getCellNode(2, 0)?.textContent).toBe('col 2');
+    });
+
+    it('reads each rendered cell of a column store through getValueByColName()', () => {
+      const provider = new ColumnStoreProvider(null);
+      const getValueByColName = vi.spyOn(provider, 'getValueByColName');
+      const g = createGrid(provider);
+      g.render();
+      expect(getValueByColName).toHaveBeenCalledWith(2, 'name');
+    });
+
+    it('reads grid.getCellValue() through getValueByColName()', () => {
+      const provider = new ColumnStoreProvider(null);
+      const getValueByColName = vi.spyOn(provider, 'getValueByColName');
+      const g = createGrid(provider);
+      expect(g.getCellValue(1, 'name')).toBe('col 1');
+      expect(getValueByColName).toHaveBeenCalledWith(1, 'name');
+    });
+  });
+
   describe('row identity', () => {
     it('identifies rows by the provider key', () => {
       const provider = makeIndexedProvider(5);
@@ -256,22 +321,27 @@ describe('SlickGrid data provider wiring', () => {
       expect(internals.resolveDockingRowIndex({ key: 99 })).toBeUndefined();
     });
 
-    it('resolves { id } on an index-keyed provider the way the grid always has', () => {
+    it('does not resolve { id } on an index-keyed external provider', () => {
       const provider = makeIndexedProvider(3);
       const g = createGrid(provider, { dataProvider: provider });
       expect((g as any).resolveDockingRowIndex({ id: 1 })).toBeUndefined();
+    });
 
-      const idless = [{ name: 'a' }, { name: 'b', id: 'b' }];
-      const g2 = createGrid(idless);
-      expect(g2.getDataProvider().rowKeyType).toBe('index');
-      expect((g2 as any).resolveDockingRowIndex('b')).toBe(1);
-      expect((g2 as any).resolveDockingRowIndex('zz')).toBeUndefined();
+    it('resolves { id } on an index-keyed array by scanning its items', () => {
+      const g = createGrid([{ name: 'a' }, { name: 'b', id: 'b' }]);
+      expect(g.getDataProvider().rowKeyType).toBe('index');
+      expect((g as any).resolveDockingRowIndex('b')).toBe(1);
+      expect((g as any).resolveDockingRowIndex('zz')).toBeUndefined();
+    });
 
-      const viewLike = { getLength: () => 2, getItem: () => ({}), getRowById: vi.fn(() => 1) };
-      const g3 = createGrid(viewLike, { dataProvider: DataProviderFactory(viewLike, undefined, { rowKeyType: 'index' }) as SlickDataProvider });
-      expect((g3 as any).resolveDockingRowIndex('anything')).toBe(1);
-      const g4 = createGrid(makeIndexedProvider(2));
-      expect((g4 as any).resolveDockingRowIndex('anything')).toBeUndefined();
+    it('does not ask the source for getRowById() when its provider is index-keyed', () => {
+      const dv = new SlickDataView({});
+      dv.setItems(makeItems(2));
+      const getRowById = vi.spyOn(dv, 'getRowById');
+      const g = createGrid(dv, { dataProvider: DataProviderFactory(dv, undefined, { rowKeyType: 'index' }) as SlickDataProvider });
+      expect((g as any).resolveDockingRowIndex(1)).toBe(1);
+      expect((g as any).resolveDockingRowIndex({ id: 1 })).toBeUndefined();
+      expect(getRowById).not.toHaveBeenCalled();
     });
 
     it('resolves { id } on an id-keyed provider through its keys', () => {

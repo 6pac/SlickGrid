@@ -9,7 +9,7 @@ A formatter turns a cell's raw value into what the cell shows. It changes the di
 
 ### What a formatter is
 
-The grid reads each cell value from the row item. It uses the column's [`field`](/reference/column#col-field) (or a provider's `getCellValue`). Then it calls the column's formatter to build the cell content. Without a formatter, the grid uses its [`defaultFormatter`](#the-default-formatter).
+The grid reads each cell value by the column's [`field`](/reference/column#col-field): from the row item for an array or a DataView, or through `getValueByColName` for a [data provider](/in-depth/data-provider) of your own. Then it calls the column's formatter to build the cell content. Without a formatter, the grid uses its [`defaultFormatter`](#the-default-formatter).
 
 A formatter runs on every render for every visible cell. Keep it fast, and cause no side effects.
 

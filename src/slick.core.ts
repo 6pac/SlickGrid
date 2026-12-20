@@ -1938,8 +1938,10 @@ function hasRowKeyId(item: unknown, idProperty: string): boolean {
 }
 
 /**
- * The source-independent part of the built-in providers: column-index and column-object
- * addressing, row comparison and search, and row keys. Subclasses supply row access for their source.
+ * Base class of the built-in providers, and the way to bind any other source to a grid: column-index and
+ * column-object addressing, row comparison and search, and row keys. A subclass sets `dataProviderType` and
+ * implements `rowCount()` and `rowData(row)`; it overrides `rowMetadata()` for item metadata, `getValueByColName()`
+ * to read a cell without building a row (a column-oriented store), and the add/remove methods if its rows can change.
  */
 export abstract class SlickBaseDataProvider<T = any> implements SlickDataProvider<T> {
   abstract dataProviderType: string;
@@ -1961,13 +1963,37 @@ export abstract class SlickBaseDataProvider<T = any> implements SlickDataProvide
 
   abstract rowCount(): number;
   abstract rowData(row: number): T;
-  abstract rowMetadata(row: number): ItemMetadata | null;
-  abstract getValueByColName(row: number, colName: string): any;
-  abstract setValueByColName(row: number, colName: string, value: any): void;
-  abstract setRowProps(row: number, value: any): void;
-  abstract rowAdd(row: T, atIndex?: number, expandRowLists?: boolean): number;
-  abstract rowsAdd(rows: T[], atIndex?: number, expandRowLists?: boolean): number;
-  abstract rowsRemove(atIndex: number, count: number): void;
+
+  /** Item metadata of a row (row css classes, colspans, column overrides); none by default. */
+  rowMetadata(_row: number): ItemMetadata | null {
+    return null;
+  }
+
+  /** A row's value for a field. Reads `rowData(row)[colName]` by default: override it to read one cell without building a row. */
+  getValueByColName(row: number, colName: string): any {
+    return (this.rowData(row) as Record<string, any> | undefined)?.[colName];
+  }
+
+  /** Writes a row's value for a field. Writes to `rowData(row)` by default, so the row object must be the stored one. */
+  setValueByColName(row: number, colName: string, value: any) {
+    (this.rowData(row) as Record<string, any>)[colName] = value;
+  }
+
+  setRowProps(_row: number, _value: any) {
+    this.unsupported('setRowProps');
+  }
+
+  rowAdd(_row: T, _atIndex?: number, _expandRowLists?: boolean): number {
+    return this.unsupported('rowAdd');
+  }
+
+  rowsAdd(_rows: T[], _atIndex?: number, _expandRowLists?: boolean): number {
+    return this.unsupported('rowsAdd');
+  }
+
+  rowsRemove(_atIndex: number, _count: number) {
+    this.unsupported('rowsRemove');
+  }
 
   /** Replaces the source object; the new source must be of the same type. */
   setSourceObject(dataObject: any) {
@@ -1983,8 +2009,9 @@ export abstract class SlickBaseDataProvider<T = any> implements SlickDataProvide
     return this.rowCount();
   }
 
+  /** Whether a row's values can be read; true for every row in range by default. A provider that loads rows lazily overrides it. */
   rowIsLoaded(row: number) {
-    return row >= 0 && row < this.rowCount() && isPresent(this.rowData(row));
+    return row >= 0 && row < this.rowCount();
   }
 
   rowDataAsDict(row: number) {
@@ -2150,6 +2177,11 @@ export abstract class SlickBaseDataProvider<T = any> implements SlickDataProvide
 /** Provider over a plain array of items (key/value objects). */
 export class SlickArrayDataProvider<T = any> extends SlickBaseDataProvider<T> {
   dataProviderType: string = DataProviderType.Array;
+
+  /** A row is loaded when it has an item (a remote model leaves the rows it has not fetched empty). */
+  rowIsLoaded(row: number) {
+    return super.rowIsLoaded(row) && isPresent(this.rowData(row));
+  }
   protected rowsById?: Map<RowKey, number>;
   protected keyedLength: number;
 
@@ -2244,6 +2276,11 @@ export class SlickArrayDataProvider<T = any> extends SlickBaseDataProvider<T> {
  */
 export class SlickDataViewDataProvider<T = any> extends SlickBaseDataProvider<T> {
   dataProviderType: string = DataProviderType.DataView;
+
+  /** A row is loaded when it has an item (a remote model leaves the rows it has not fetched empty). */
+  rowIsLoaded(row: number) {
+    return super.rowIsLoaded(row) && isPresent(this.rowData(row));
+  }
 
   rowCount() {
     return this.dataObject.getLength();
@@ -2343,67 +2380,6 @@ export class SlickDataViewDataProvider<T = any> extends SlickBaseDataProvider<T>
       }
     }
     return undefined;
-  }
-}
-
-/**
- * Provider over a custom data view (`getLength`/`getItem`/`getItemMetadata`): read and edit in place, no adds or
- * removes. Like the grid before providers, it falls back to `length` and `[row]` when the view lacks those methods.
- */
-export class SlickCustomDataViewDataProvider<T = any> extends SlickBaseDataProvider<T> {
-  dataProviderType: string = DataProviderType.CustomDataView;
-
-  rowCount(): number {
-    return typeof this.dataObject.getLength === 'function' ? this.dataObject.getLength() : this.dataObject.length || 0;
-  }
-
-  rowData(row: number): T {
-    return typeof this.dataObject.getItem === 'function' ? this.dataObject.getItem(row) : this.dataObject[row];
-  }
-
-  rowMetadata(row: number): ItemMetadata | null {
-    return this.dataObject.getItemMetadata?.(row) ?? null;
-  }
-
-  getValueByColName(row: number, colName: string) {
-    return typeof this.dataObject.getCellValue === 'function'
-      ? this.dataObject.getCellValue(row, colName)
-      : (this.rowData(row) as Record<string, any> | undefined)?.[colName];
-  }
-
-  setValueByColName(row: number, colName: string, value: any) {
-    (this.rowData(row) as Record<string, any>)[colName] = value;
-  }
-
-  setRowProps(_row: number, _value: any) {
-    this.unsupported('setRowProps');
-  }
-
-  rowAdd(_row: T, _atIndex?: number): number {
-    return this.unsupported('rowAdd');
-  }
-
-  rowsAdd(_rows: T[], _atIndex?: number): number {
-    return this.unsupported('rowsAdd');
-  }
-
-  rowsRemove(_atIndex: number, _count: number) {
-    this.unsupported('rowsRemove');
-  }
-
-  protected getIdProperty() {
-    return this.options.idProperty || this.dataObject.getIdPropertyName?.() || 'id';
-  }
-
-  protected detectRowKeyType(): RowKeyType {
-    return typeof this.dataObject.getRowById === 'function' ? 'id' : super.detectRowKeyType();
-  }
-
-  protected rowIndexFromId(key: RowKey) {
-    if (typeof this.dataObject.getRowById === 'function') {
-      return this.dataObject.getRowById(key) ?? undefined;
-    }
-    return super.rowIndexFromId(key);
   }
 }
 
@@ -2737,8 +2713,8 @@ function withDefaultRowKeys<T>(provider: any): SlickDataProvider<T> {
  * Wraps a data source in the uniform DataProvider API:
  * - a plain array of items;
  * - a Slick.DataView (or a DataView-like object with `getRowById`/`getItemById`/`getIdPropertyName`);
- * - an object that already is a provider (anything with a `dataProviderType`, e.g. a FlexTable adaptor), used as-is;
- * - any other object, as a custom data view (`getLength`/`getItem`, falling back to `length`/`[row]`).
+ * - an object that already is a provider (anything with a `dataProviderType`, e.g. a FlexTable adaptor), used as-is.
+ * Any other object is rejected: a source of your own implements the provider API itself (see `SlickBaseDataProvider`).
  *
  * `fnGetColNameFromIndex` translates column indexes to field names for sources addressed by name;
  * the grid passes its own.
@@ -2756,10 +2732,7 @@ export function DataProviderFactory<T = any>(dataObject: any, fnGetColNameFromIn
   if (dataObject && typeof dataObject.getRowById === 'function' && typeof dataObject.getItemById === 'function' && typeof dataObject.getIdPropertyName === 'function') {
     return new SlickDataViewDataProvider<T>(dataObject, fnGetColNameFromIndex, options);
   }
-  if (dataObject && typeof dataObject === 'object') {
-    return new SlickCustomDataViewDataProvider<T>(dataObject, fnGetColNameFromIndex, options);
-  }
-  throw new Error(`${DATA_PROVIDER_ERROR_PREFIX} unsupported data source: expected an array, a DataView, a custom data view or an object with a dataProviderType.`);
+  throw new Error(`${DATA_PROVIDER_ERROR_PREFIX} unsupported data source: expected an array, a SlickDataView or a data provider (an object with a dataProviderType). An object with getLength()/getItem() is no longer accepted: implement the data provider API instead, e.g. by extending Slick.BaseDataProvider.`);
 }
 
 /**
@@ -2771,8 +2744,6 @@ export const DataProviderType = {
   Array: 'plain javascript object',
   /** a Slick.DataView, or a DataView-like object (`getRowById`/`getItemById`/`getIdPropertyName`) */
   DataView: 'Slick.DataView',
-  /** any other object with `getLength`/`getItem` */
-  CustomDataView: 'Slick.CustomDataView',
   /** a `DictProvider`: the composite editor, an add-new row edit applied to a new item, test doubles */
   Dict: 'dict',
   /** the bf FlexTable classes (`FlexTable`, `FlexView`, `SlickGridAdaptor`) */
@@ -2786,7 +2757,9 @@ export function markDPFormatter<T = any>(formatter: (...args: Parameters<DataPro
 }
 
 const SlickCore = {
+  ArrayDataProvider: SlickArrayDataProvider,
   BaseDataProvider: SlickBaseDataProvider,
+  DataViewDataProvider: SlickDataViewDataProvider,
   DataProviderFactory,
   DataProviderType,
   DictProvider: SlickDictDataProvider,
@@ -2881,7 +2854,8 @@ const SlickCore = {
 export const {
   EditorLock, Event, EventData, EventHandler, Group, GroupTotals, NonDataRow, Range, CopyRange, DragExtendHandle,
   RegexSanitizer, GlobalEditorLock, keyCode, preClickClassName, GridAutosizeColsMode, ColAutosizeMode,
-  RowSelectionMode, CellSelectionMode, ValueFilterMode, WidthEvalMode, BaseDataProvider, DictProvider, RowIndexMapKeys, RowKeySelection
+  RowSelectionMode, CellSelectionMode, ValueFilterMode, WidthEvalMode, ArrayDataProvider, BaseDataProvider, DataViewDataProvider, DictProvider,
+  RowIndexMapKeys, RowKeySelection
 } = SlickCore;
 
 // also add to global object when exist

@@ -15,7 +15,6 @@ import type {
   AnyFormatter,
   GridAutosizeColsModeValue,
   GridMenuOption,
-  ItemMetadata,
   SlickDataProvider,
   SlickGridModel,
 } from './index.js';
@@ -26,13 +25,6 @@ export interface CellViewportRange {
   top: number;
   leftPx: number;
   rightPx: number;
-}
-
-export interface CustomDataView<T = any> {
-  getItem: (index: number) => T;
-  getItemMetadata(row: number, cell?: boolean | number): ItemMetadata | null;
-  getLength: () => number;
-  getCellValue?: (index: number, field: string) => T[keyof T];
 }
 
 export interface CssStyleHash {

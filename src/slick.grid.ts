@@ -9,7 +9,6 @@ import type {
   ColumnSort,
   CssStyleHash,
   CSSStyleDeclarationWritable,
-  CustomDataView,
   DOMEvent,
   DragPosition,
   DragRowMove,
@@ -89,6 +88,7 @@ import type {
   PinnedRows,
   RowKey,
   RowReference,
+  GridDataSource,
   SlickDataProvider,
   StickyRows,
   RowDockingLayout,
@@ -112,7 +112,8 @@ import {
   type SlickEditorLock,
   SlickEvent as SlickEvent_,
   SlickEventData as SlickEventData_,
-  SlickBaseDataProvider as SlickBaseDataProvider_,
+  SlickArrayDataProvider as SlickArrayDataProvider_,
+  SlickDataViewDataProvider as SlickDataViewDataProvider_,
   SlickDictDataProvider as SlickDictDataProvider_,
   markDPFormatter as markDPFormatter_,
   SlickRange as SlickRange_,
@@ -133,7 +134,8 @@ import {
 const BindingEventService = IIFE_ONLY ? Slick.BindingEventService : BindingEventService_;
 const ColAutosizeMode = IIFE_ONLY ? Slick.ColAutosizeMode : ColAutosizeMode_;
 const DataProviderFactory = IIFE_ONLY ? Slick.DataProviderFactory : DataProviderFactory_;
-const SlickBaseDataProvider = IIFE_ONLY ? Slick.BaseDataProvider : SlickBaseDataProvider_;
+const SlickArrayDataProvider = IIFE_ONLY ? Slick.ArrayDataProvider : SlickArrayDataProvider_;
+const SlickDataViewDataProvider = IIFE_ONLY ? Slick.DataViewDataProvider : SlickDataViewDataProvider_;
 const SlickDictDataProvider = IIFE_ONLY ? Slick.DictProvider : SlickDictDataProvider_;
 const markDPFormatter = IIFE_ONLY ? Slick.markDPFormatter : markDPFormatter_;
 
@@ -585,7 +587,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   /** The provider's `keyVersion()` when the docking row references were last resolved. */
   protected dockingKeyVersion?: number;
   protected dataProvider!: SlickDataProvider<TData>;
-  protected _data!: CustomDataView<TData> | TData[];
+  protected _data!: GridDataSource<TData>;
   /** Set when the provider came from `options.dataProvider`; `setData()` then reuses it. */
   protected hasExternalDataProvider = false;
   /** True for providers other than the built-in ones, whose cells are read through the provider instead of `item[field]`. */
@@ -688,7 +690,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    **/
   constructor(
     protected readonly container: HTMLElement | string,
-    data: CustomDataView<TData> | TData[],
+    data: GridDataSource<TData>,
     protected columns: C[],
     options: Partial<O>,
     protected readonly externalPubSub?: BasePubSub | undefined
@@ -3668,10 +3670,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
   /**
    * Sets a new source for databinding and removes all rendered rows. Note that this doesn't render the new rows - you can follow it with a call to render() to do that.
-   * @param {CustomDataView|Array<*>} newData New databinding source using a regular JavaScript array.. or a custom object exposing getItem(index) and getLength() functions.
+   * @param {Array<*>|SlickDataView|SlickDataProvider} newData New databinding source: a plain array, a SlickDataView, or a data provider.
    * @param {Number} [scrollToTop] If true, the grid will reset the vertical scroll position to the top of the grid.
    */
-  setData(newData: CustomDataView<TData> | TData[], scrollToTop?: boolean): void {
+  setData(newData: GridDataSource<TData>, scrollToTop?: boolean): void {
     this.data = newData;
     if (this.hasExternalDataProvider) {
       this.dataProvider.setSourceObject(newData);
@@ -3707,11 +3709,11 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   }
 
   /** The databinding source. Assigning it re-wraps it in a built-in provider unless the provider came from `options.dataProvider`. */
-  protected get data(): CustomDataView<TData> | TData[] {
+  protected get data(): GridDataSource<TData> {
     return this._data;
   }
 
-  protected set data(value: CustomDataView<TData> | TData[]) {
+  protected set data(value: GridDataSource<TData>) {
     this._data = value;
     if (!this.hasExternalDataProvider) {
       this.useDataProvider(this.createDataProvider(value));
@@ -3729,13 +3731,13 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   }
 
   /** Wraps a data source in a built-in provider, translating column indexes through this grid's columns. */
-  protected createDataProvider(data: CustomDataView<TData> | TData[]): SlickDataProvider<TData> {
+  protected createDataProvider(data: GridDataSource<TData>): SlickDataProvider<TData> {
     return DataProviderFactory<TData>(data || [], (colIndex: number) => this.columns[colIndex]?.field as string | undefined);
   }
 
   protected useDataProvider(dataProvider: SlickDataProvider<TData>): void {
     this.dataProvider = dataProvider;
-    this.providerReadsValues = !(dataProvider instanceof SlickBaseDataProvider);
+    this.providerReadsValues = !(dataProvider instanceof SlickArrayDataProvider || dataProvider instanceof SlickDataViewDataProvider || dataProvider instanceof SlickDictDataProvider);
   }
 
   /** For providers that address columns by index, resolves each column's `viewColIndex` from its field. */
@@ -3760,16 +3762,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   }
 
   /**
-  * Returns the value of a single field for a given row index.
-  *
-  * When the databinding source is a `CustomDataView` that implements the optional
-  * `getCellValue(index, field)` accessor, that method is used directly. This allows
-  * column-oriented (or otherwise non row-materializing) data sources to return a
-  * single cell value without first having to build a full row object via `getItem()`,
-  * which can be expensive when called repeatedly (e.g. during column content auto-sizing).
-  *
-  * Falls back to `getDataItem(i)[field]` for plain arrays or data sources that don't
-  * implement `getCellValue`.
+  * Returns the value of a single field for a given row index, read through the data provider's
+  * `getValueByColName(row, field)`, so a column-oriented provider never builds a row object for it.
   *
   * @param {Number} i Item row index.
   * @param {String} field Column field name.
@@ -11038,16 +11032,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     return row;
   }
 
-  /** Id lookup for sources whose provider is index-keyed, kept as the grid did it before providers. */
+  /** Id lookup for an array whose provider is index-keyed (its first rows have no id). */
   protected findRowIndexById(id: RowKey): number | undefined {
-    const getRowById = (this.data as CustomDataView<TData> & { getRowById?: (id: number | string) => number | undefined })?.getRowById;
-    const dataViewRow = getRowById?.call(this.data, id);
-    if (dataViewRow !== undefined) {
-      return dataViewRow;
-    }
-    const idProperty = this.getDataViewIdProperty();
     if (Array.isArray(this.data)) {
-      const index = this.data.findIndex((item) => item && typeof item === 'object' && (item as Record<string, unknown>)[idProperty] === id);
+      const index = this.data.findIndex((item) => item && typeof item === 'object' && (item as Record<string, unknown>).id === id);
       return index >= 0 ? index : undefined;
     }
     return undefined;
@@ -11056,12 +11044,6 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   /** Resolves a list of row references to the row indexes the docking controller works with. */
   protected resolveDockingRowIndexes(references?: RowReference[]): number[] {
     return (references || []).map((reference) => this.resolveDockingRowIndex(reference)).filter(isDefinedNumber);
-  }
-
-  /** Returns the active DataView id property, falling back to `id`. */
-  protected getDataViewIdProperty(): string {
-    const dataView = this.data as CustomDataView<TData> & { getIdPropertyName?: () => string };
-    return dataView?.getIdPropertyName?.() || 'id';
   }
 
   /** Recomputes top, center, and bottom row docking for the current scroll position. */
@@ -11205,8 +11187,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     this.updateColumns();
   }
 
-  /** Returns an array of every data object, unless you're using DataView in which case it returns a DataView object. */
-  getData<U extends CustomDataView<TData> | U[] = CustomDataView<TData>>(): U {
+  /** Returns the databinding source: the array, the SlickDataView, or the data provider the grid was given. */
+  getData<U = GridDataSource<TData>>(): U {
     return this.data as U;
   }
 

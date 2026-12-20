@@ -3,7 +3,7 @@
 <head>
   <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
   <link rel="shortcut icon" type="image/ico" href="favicon.ico" />
-  <title>SlickGrid example 13: Indexed Sorting using Functional Data Provider</title>
+  <title>SlickGrid example 13: Indexed Sorting using a Data Provider</title>
   <link rel="stylesheet" href="../dist/styles/css/example-demo.css" type="text/css"/>
   <link rel="stylesheet" href="../dist/styles/css/slick-alpine-theme.css" type="text/css"/>
   <style>
@@ -50,7 +50,7 @@
   </h2>
   <ul>
     <li>Sorting grid items by an index</li>
-    <li>Using the getItem method to provide data</li>
+    <li>Using a data provider (a subclass of Slick.BaseDataProvider) to serve the rows in sorted order</li>
   </ul>
     <h2>View Source:</h2>
     <ul>
@@ -107,15 +107,24 @@
     data[indices.c3[i]].c3 = "Value ".concat(i + 1);
   }
 
-  // Define function used to get the data and sort it.
-  function getItem(index) {
-    return isAsc ? data[indices[currentSortCol.id][index]] : data[indices[currentSortCol.id][(data.length - 1) - index]];
-  }
-  function getLength() {
-    return data.length;
+  // A data provider that returns the rows in the order of the current sort index.
+  class IndexSortedDataProvider extends Slick.BaseDataProvider {
+    constructor(data) {
+      super(data);
+      this.dataProviderType = 'Example.IndexSorted';
+    }
+
+    rowCount() {
+      return this.dataObject.length;
+    }
+
+    rowData(row) {
+      var index = indices[currentSortCol.id];
+      return this.dataObject[isAsc ? index[row] : index[(this.dataObject.length - 1) - row]];
+    }
   }
 
-  grid = new Slick.Grid("#container", {getLength: getLength, getItem: getItem}, columns, options);
+  grid = new Slick.Grid("#container", new IndexSortedDataProvider(data), columns, options);
   grid.onSort.subscribe(function (e, args) {
     currentSortCol = args.sortCol;
     isAsc = args.sortAsc;

@@ -93,6 +93,7 @@ export default defineConfig({
           text: 'Migration guides',
           items: [
             { text: 'Overview', link: '/migration/' },
+            { text: 'Migrating to v7', link: '/migration/v7' },
             { text: 'Migrating to v6', link: '/migration/v6' },
           ],
         },

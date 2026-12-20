@@ -32,7 +32,7 @@
       Demonstrates:
     </h2>
     <ul>
-      <li>Implementing a data provider to create a totals row at the end of the grid.</li>
+      <li>Implementing a data provider (a subclass of Slick.BaseDataProvider) to create a totals row at the end of the grid.</li>
       <li>This is a simplification of what the DataView does. </li>
     </ul>
     <h2>View Source:</h2>
@@ -67,49 +67,53 @@
     });
   }
 
-  function TotalsDataProvider(data, columns) {
-    var totals = {};
-    var totalsMetadata = {
-      // Style the totals row differently.
-      cssClasses: "totals",
-      columns: {}
-    };
+  // A data provider that serves the data rows followed by a totals row.
+  class TotalsDataProvider extends Slick.BaseDataProvider {
+    constructor(data, columns) {
+      super(data);
+      this.dataProviderType = 'Example.Totals';
+      this.columns = columns;
+      this.totals = {};
+      this.totalsMetadata = {
+        // Style the totals row differently.
+        cssClasses: "totals",
+        columns: {}
+      };
 
-    // Make the totals not editable.
-    for (var i = 0; i < columns.length; i++) {
-      totalsMetadata.columns[i] = { editor: null };
+      // Make the totals not editable.
+      for (var i = 0; i < columns.length; i++) {
+        this.totalsMetadata.columns[i] = { editor: null };
+      }
+
+      this.updateTotals();
     }
 
+    rowCount() {
+      return this.dataObject.length + 1;
+    }
 
-    this.getLength = function() {
-      return data.length + 1;
-    };
+    rowData(row) {
+      return (row < this.dataObject.length) ? this.dataObject[row] : this.totals;
+    }
 
-    this.getItem = function(index) {
-      return (index < data.length) ? data[index] : totals;
-    };
+    rowMetadata(row) {
+      return (row != this.dataObject.length) ? null : this.totalsMetadata;
+    }
 
-    this.updateTotals = function() {
-      var columnIdx = columns.length;
+    updateTotals() {
+      var data = this.dataObject;
+      var columnIdx = this.columns.length;
       while (columnIdx--) {
-        var columnId = columns[columnIdx].id;
+        var columnId = this.columns[columnIdx].id;
         var total = 0;
         var i = data.length;
         while (i--) {
           total += (parseInt(data[i][columnId], 10) || 0);
         }
-        totals[columnId] = "Sum:  " + total;
+        this.totals[columnId] = "Sum:  " + total;
       }
-    };
-
-    this.getItemMetadata = function(index) {
-      return (index != data.length) ? null : totalsMetadata;
-    };
-
-    this.updateTotals();
+    }
   }
-
-
 
   document.addEventListener("DOMContentLoaded", function() {
     for (var i = 0; i < 10; i++) {
@@ -129,7 +133,7 @@
       dataProvider.updateTotals();
 
       // Rerender the totals row (last row).
-      grid.invalidateRow(dataProvider.getLength() - 1);
+      grid.invalidateRow(dataProvider.rowCount() - 1);
       grid.render();
     });
   });

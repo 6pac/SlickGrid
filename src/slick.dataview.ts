@@ -2,7 +2,6 @@ import type {
   Aggregator,
   Column,
   CssStyleHash,
-  CustomDataView,
   DataViewHints,
   Grouping,
   GroupingFormatterItem,
@@ -56,7 +55,7 @@ export type GroupGetterFn = (val: any) => string | number;
   * Provides a filtered view of the underlying data.
   * Relies on the data item having an "id" property uniquely identifying it.
   */
-export class SlickDataView<TData extends SlickDataItem = any> implements CustomDataView {
+export class SlickDataView<TData extends SlickDataItem = any> {
   protected defaults: DataViewOption = {
     globalItemMetadataProvider: null,
     groupItemMetadataProvider: null,

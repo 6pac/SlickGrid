@@ -26,6 +26,7 @@ const gridStub = {
   getColumns: vi.fn(),
   getContainerNode: vi.fn(),
   getData: () => dataviewStub,
+  getDataItem: (row: number) => dataviewStub.getItem(row),
   getEditorLock: () => getEditorLockMock,
   getOptions: () => gridOptionsMock,
   getUID: () => GRID_UID,
