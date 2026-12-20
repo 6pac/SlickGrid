@@ -1969,6 +1969,11 @@ export abstract class SlickBaseDataProvider<T = any> implements SlickDataProvide
     return null;
   }
 
+  /** Whether `rowMetadata()` can return metadata: true when a subclass overrides it. */
+  hasRowMetadata(): boolean {
+    return this.rowMetadata !== SlickBaseDataProvider.prototype.rowMetadata;
+  }
+
   /** A row's value for a field. Reads `rowData(row)[colName]` by default: override it to read one cell without building a row. */
   getValueByColName(row: number, colName: string): any {
     return (this.rowData(row) as Record<string, any> | undefined)?.[colName];
@@ -2198,6 +2203,11 @@ export class SlickArrayDataProvider<T = any> extends SlickBaseDataProvider<T> {
     return this.dataObject[row];
   }
 
+  /** True when the array carries a `getItemMetadata(row)` function. */
+  hasRowMetadata() {
+    return typeof this.dataObject.getItemMetadata === 'function';
+  }
+
   rowMetadata(row: number): ItemMetadata | null {
     const source = this.dataObject as any;
     return typeof source.getItemMetadata === 'function' ? source.getItemMetadata(row) : null;
@@ -2292,6 +2302,10 @@ export class SlickDataViewDataProvider<T = any> extends SlickBaseDataProvider<T>
 
   rowData(row: number): T {
     return this.dataObject.getItem(row);
+  }
+
+  hasRowMetadata() {
+    return true;
   }
 
   rowMetadata(row: number): ItemMetadata | null {
@@ -2408,6 +2422,10 @@ export class SlickDictDataProvider<T = any> extends SlickBaseDataProvider<T> {
 
   rowData(row: number): T {
     return (row === this.dictRow ? this.dataObject : undefined) as T;
+  }
+
+  hasRowMetadata() {
+    return false;
   }
 
   rowMetadata(_row: number): ItemMetadata | null {

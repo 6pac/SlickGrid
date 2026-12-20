@@ -62,6 +62,8 @@ export interface SlickDataProvider<T = any> {
   rowCountUnfiltered?(): number;
   rowIsLoaded(row: number): boolean;
   rowMetadata(row: number): ItemMetadata | null;
+  /** Whether `rowMetadata()` can return metadata at all, so the grid scans the rows for colspans only when it can. When absent, the grid scans an external provider's rows. */
+  hasRowMetadata?(): boolean;
 
   /** The row's item, the same object the source holds where the source has one. */
   rowData(row: number): T;

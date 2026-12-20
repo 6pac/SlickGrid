@@ -24,6 +24,10 @@ class NoLengthProvider extends SlickBaseDataProvider<any> {
     return undefined as unknown as number;
   }
 
+  rowMetadata() {
+    return null;
+  }
+
   rowData(row: number) {
     return this.dataObject[row];
   }

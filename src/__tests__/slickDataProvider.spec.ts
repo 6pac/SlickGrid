@@ -618,6 +618,38 @@ describe('SlickDictDataProvider', () => {
   });
 });
 
+describe('hasRowMetadata', () => {
+  it('is false for a plain array', () => {
+    expect(new SlickArrayDataProvider([{ id: 1 }]).hasRowMetadata()).toBe(false);
+  });
+
+  it('is true for an array carrying a getItemMetadata function', () => {
+    const items = Object.assign([{ id: 1 }], { getItemMetadata: () => null });
+    expect(new SlickArrayDataProvider(items).hasRowMetadata()).toBe(true);
+  });
+
+  it('is true for a DataView', () => {
+    expect(new SlickDataViewDataProvider(new SlickDataView()).hasRowMetadata()).toBe(true);
+  });
+
+  it('is false for a dict provider', () => {
+    expect(new SlickDictDataProvider({ id: 1 }).hasRowMetadata()).toBe(false);
+  });
+
+  it('is false for a base provider subclass that does not override rowMetadata', () => {
+    expect(new RowsProvider([{ id: 1 }]).hasRowMetadata()).toBe(false);
+  });
+
+  it('is true for a base provider subclass that overrides rowMetadata', () => {
+    class MetadataProvider extends RowsProvider {
+      rowMetadata() {
+        return { cssClasses: 'x' };
+      }
+    }
+    expect(new MetadataProvider([{ id: 1 }]).hasRowMetadata()).toBe(true);
+  });
+});
+
 describe('SlickRowIndexMapKeys (index-keyed sources such as FlexTable)', () => {
   /** A minimal FlexView-like source: base rows plus a rowIndexMap view over them, with a lookup version. */
   function makeIndexedSource(count: number, trackEdits = false) {

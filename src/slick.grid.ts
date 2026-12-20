@@ -10691,7 +10691,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * rows it has not been told about.
    */
   protected rowMetadataIndexes(): number[] {
-    if (!this.providerReadsValues && !(this.data && typeof this.data === 'object' && 'getItemMetadata' in this.data)) {
+    if (!(this.dataProvider.hasRowMetadata?.() ?? this.providerReadsValues)) {
       return [];
     }
     const length = this.getDataLength();

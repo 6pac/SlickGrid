@@ -261,6 +261,28 @@ describe('SlickGrid data provider wiring', () => {
       expect(g.getCellEditor()).toBeFalsy();
     });
 
+    it('does not scan the rows of a plain array for metadata', () => {
+      const g = createGrid([{ id: 1 }, { id: 2 }]);
+      expect((g as any).rowMetadataIndexes()).toEqual([]);
+    });
+
+    it('scans the rows of an array carrying a getItemMetadata function', () => {
+      const g = createGrid(Object.assign([{ id: 1 }, { id: 2 }], { getItemMetadata: () => null }));
+      expect((g as any).rowMetadataIndexes()).toEqual([0, 1]);
+    });
+
+    it('asks the provider whether it has row metadata, not the raw source', () => {
+      const g = createGrid([{ id: 1 }, { id: 2 }]);
+      const hasRowMetadata = vi.spyOn(g.getDataProvider(), 'hasRowMetadata').mockReturnValue(true);
+      expect((g as any).rowMetadataIndexes()).toEqual([0, 1]);
+      expect(hasRowMetadata).toHaveBeenCalled();
+    });
+
+    it('does not scan the rows of a base provider subclass without rowMetadata', () => {
+      const g = createGrid(new RowsProvider([{ id: 1 }, { id: 2 }]));
+      expect((g as any).rowMetadataIndexes()).toEqual([]);
+    });
+
     it('scans every row for metadata, since the provider may carry some', () => {
       const provider = makeIndexedProvider(3);
       const g = createGrid(provider, { dataProvider: provider });
