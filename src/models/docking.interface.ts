@@ -28,9 +28,11 @@ export interface PinnedColumns {
 
 /**
  * A row reference: a number is a row index, a string is a dataset id, and `{ id }` is a dataset
- * id of either type (the form to use when dataset ids are numeric).
+ * id of either type (the form to use when dataset ids are numeric). `{ key }` is a data provider
+ * row key (`SlickDataProvider.rowKey`), which follows its data row through sort and filter on
+ * index-keyed sources as well, such as a FlexTable base-row index.
  */
-export type RowReference = number | string | { id: number | string };
+export type RowReference = number | string | { id: number | string } | { key: number | string };
 
 export interface PinnedRows {
   /** Rows to pin permanently to the top edge. */

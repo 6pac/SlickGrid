@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { SlickDataView } from '../../slick.dataview';
 import { Column, EditCommand, ExcelCopyBufferOption, GridOption, SelectionModel } from '../../models';
-import { BasePubSub, SlickEvent, SlickEventData, SlickRange } from '../../slick.core';
+import { BasePubSub, SlickArrayDataProvider, SlickEvent, SlickEventData, SlickRange } from '../../slick.core';
 import { SlickGrid } from '../../slick.grid';
 import { SlickCellExternalCopyManager } from '../slick.cellexternalcopymanager';
 
@@ -30,6 +30,8 @@ const dataViewStub = {
   setItems: vi.fn(),
 } as unknown as SlickDataView;
 
+const arrayProviderStub = new SlickArrayDataProvider([]);
+
 const gridStub = {
   destroy: vi.fn(),
   getActiveCell: vi.fn(),
@@ -42,6 +44,8 @@ const gridStub = {
   getData: () => dataViewStub,
   getDataItem: vi.fn(),
   getDataLength: vi.fn(),
+  getDataProvider: () => arrayProviderStub,
+  editorUsesDataProvider: (editor: any) => editor?.usesDataProvider === true,
   hasDataView: () => true,
   getPubSubService: () => pubSubServiceStub,
   getEditorLock: () => ({
@@ -318,6 +322,7 @@ describe('CellExternalCopyManager', () => {
               item: { firstName: 'John', lastName: 'serialized output' },
               grid: gridStub,
               column: {},
+              provider: arrayProviderStub,
             });
             const getDataItemSpy = vi.spyOn(gridStub, 'getDataItem');
             clipCommand.undo();
@@ -353,7 +358,7 @@ describe('CellExternalCopyManager', () => {
           setTimeout(() => {
             expect(getActiveCellSpy).toHaveBeenCalled();
             expect(updateCellSpy).toHaveBeenCalledWith(1, 0);
-            expect(onCellChangeSpy).toHaveBeenCalledWith({ row: 1, cell: 0, item: { firstName: 'Smith', lastName: 'Doe' }, grid: gridStub, column: {} });
+            expect(onCellChangeSpy).toHaveBeenCalledWith({ row: 1, cell: 0, item: { firstName: 'Smith', lastName: 'Doe' }, grid: gridStub, column: {}, provider: arrayProviderStub });
 
             const getDataItemSpy = vi.spyOn(gridStub, 'getDataItem');
             const updateCell2Spy = vi.spyOn(gridStub, 'updateCell');
@@ -568,7 +573,7 @@ describe('CellExternalCopyManager', () => {
             expect(getActiveCellSpy).toHaveBeenCalled();
             expect(updateCellSpy).toHaveBeenCalledWith(1, 0);
             expect(updateCellSpy).not.toHaveBeenCalledWith(1, 1);
-            expect(onCellChangeSpy).toHaveBeenCalledWith({ row: 1, cell: 2, item: { firstName: 'John', lastName: 'Doe' }, grid: gridStub, column: {} });
+            expect(onCellChangeSpy).toHaveBeenCalledWith({ row: 1, cell: 2, item: { firstName: 'John', lastName: 'Doe' }, grid: gridStub, column: {}, provider: arrayProviderStub });
             const getDataItemSpy = vi.spyOn(gridStub, 'getDataItem');
             clipCommand.undo();
             expect(getDataItemSpy).toHaveBeenCalled();

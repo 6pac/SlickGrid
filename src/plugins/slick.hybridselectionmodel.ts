@@ -9,7 +9,7 @@ import {
 import { Draggable as Draggable_ } from '../slick.interactions.js';
 import { SlickCellRangeDecorator as SlickCellRangeDecorator_ } from './slick.cellrangedecorator.js';
 import { SlickCellRangeSelector as SlickCellRangeSelector_ } from './slick.cellrangeselector.js';
-import type { CustomDataView, HybridSelectionModelOption, OnActiveCellChangedEventArgs, SelectionModel } from '../models/index.js';
+import type { HybridSelectionModelOption, OnActiveCellChangedEventArgs, SelectionModel } from '../models/index.js';
 import type { SlickDataView } from '../slick.dataview.js';
 import type { SlickCrossGridRowMoveManager as SlickCrossGridRowMoveManager_ } from './slick.crossgridrowmovemanager.js';
 import type { SlickRowMoveManager as SlickRowMoveManager_ } from './slick.rowmovemanager.js';
@@ -38,7 +38,7 @@ export class SlickHybridSelectionModel implements SelectionModel {
   // --
   // protected props
   protected _cachedPageRowCount = 0;
-  protected _dataView?: CustomDataView | SlickDataView;
+  protected _dataView?: SlickDataView;
   protected _eventHandler = new SlickEventHandler();
   protected _grid!: SlickGrid;
   protected _prevSelectedRow?: number;
@@ -102,7 +102,7 @@ export class SlickHybridSelectionModel implements SelectionModel {
     }
 
     if (grid.hasDataView()) {
-      this._dataView = grid.getData<CustomDataView | SlickDataView>();
+      this._dataView = grid.getData<SlickDataView>();
     }
 
     this._eventHandler

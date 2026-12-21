@@ -6,7 +6,6 @@ import {
 } from '../slick.core.js';
 import type {
   Column,
-  CustomDataView,
   FormatterResultWithHtml,
   GridOption,
   OnAfterRowDetailToggleArgs,
@@ -31,7 +30,7 @@ type RowId = number | string;
 type RowHeightProvider = NonNullable<GridOption['rowHeightProvider']>;
 
 /** The optional data provider methods the plugin uses when they exist (a SlickDataView has them all). */
-type RowDetailDataProvider = CustomDataView & {
+type RowDetailDataProvider = {
   getIdPropertyName?: () => string;
   getItemById?: (id: RowId) => any;
   getRowById?: (id: RowId) => number | undefined;
@@ -184,11 +183,13 @@ export class SlickRowDetailView {
   protected _gridIsDestroying = false;
   protected _lastScrollLeft?: number;
   protected _filterItemWarned = false;
+  protected _itemKeys = new WeakMap<object, RowId>();
+  protected _keyVersion?: number;
 
   /** The `rowHeightProvider` given to the grid: the user's provider plus the panel height of the expanded rows. */
   protected _rowHeightProvider: RowHeightProvider = (grid, row, item) => {
     const baseHeight = this._userRowHeightProvider?.(grid, row, item);
-    const state = this._expanded.size > 0 && item ? this._expanded.get(item[this.getIdPropertyName()]) : undefined;
+    const state = this._expanded.size > 0 && !this.dropRenumberedRows() ? this._expanded.get(this.getRowKey(row, item) as RowId) : undefined;
     return state ? (baseHeight ?? this._gridOptions.rowHeight!) + state.panelHeight : baseHeight;
   };
 
@@ -214,6 +215,7 @@ export class SlickRowDetailView {
     this._grid = grid;
     this._gridUid = grid.getUID();
     this._gridOptions = grid.getOptions() || {};
+    this._keyVersion = grid.getDataProvider?.()?.keyVersion?.();
     Utils.addSlickEventPubSubWhenDefined(grid.getPubSubService(), this);
 
     // an expanded row is a single, taller row: the grid sizes it through our wrapped row height provider
@@ -327,6 +329,7 @@ export class SlickRowDetailView {
   /** Handle mouse click event */
   protected handleClick(e: SlickEventData, args: { row: number; cell: number; }) {
     const dataContext = this._grid.getDataItem(args.row);
+    this.getRowKey(args.row, dataContext);
     if (!this.checkExpandableOverride(args.row, dataContext, this._grid)) {
       return;
     }
@@ -377,27 +380,26 @@ export class SlickRowDetailView {
 
   /** After each render, decorate the rendered expanded rows with their panel and report rows leaving or entering the rendered range. */
   protected handleRendered() {
-    if (!this._grid || this._expanded.size === 0) {
+    if (!this._grid || this._expanded.size === 0 || this.dropRenumberedRows()) {
       return;
     }
     // only the rendered rows can hold a panel: walk them rather than looking up every expanded id
-    const idProperty = this.getIdPropertyName();
     const rowCache = this._grid.getRowCache?.() || {};
     const renderedIds = new Set<RowId>();
     for (const key of Object.keys(rowCache)) {
       const row = Number(key);
       const item = this._grid.getDataItem(row);
-      const id = item?.[idProperty];
+      const id = this.getRowKey(row, item);
       const state = id !== undefined ? this._expanded.get(id) : undefined;
       const rowNode = rowCache[row]?.rowNode?.[0];
       if (!state || !rowNode) {
         continue;
       }
-      renderedIds.add(id);
+      renderedIds.add(id!);
       state.item = item;
-      this.mountPanel(state, id, rowNode, row);
-      if (this._rowIdsOutOfViewport.includes(id)) {
-        this.notifyViewportChange(this.onRowBackToViewportRange, item, id, row, false);
+      this.mountPanel(state, id!, rowNode, row);
+      if (this._rowIdsOutOfViewport.includes(id!)) {
+        this.notifyViewportChange(this.onRowBackToViewportRange, item, id!, row, false);
       }
     }
 
@@ -456,7 +458,7 @@ export class SlickRowDetailView {
    * @param isMultipleCollapsing - when true, the caller refreshes the row heights once for all the collapsed rows
    */
   collapseDetailView(item: any, isMultipleCollapsing = false) {
-    const id = item?.[this.getIdPropertyName()];
+    const id = this.getItemKey(item) as RowId;
     const state = this._expanded.get(id);
     if (!state) {
       return;
@@ -477,7 +479,7 @@ export class SlickRowDetailView {
 
   /** Expand a detail row by providing the data item that is to be expanded */
   expandDetailView(item: any) {
-    const id = item?.[this.getIdPropertyName()];
+    const id = this.getItemKey(item) as RowId;
     if (id === undefined || this._expanded.has(id)) {
       return;
     }
@@ -513,13 +515,13 @@ export class SlickRowDetailView {
 
   /** Whether the row of an item (or a row id) is currently expanded */
   isExpanded(itemOrId: any): boolean {
-    const id = itemOrId !== null && typeof itemOrId === 'object' ? itemOrId[this.getIdPropertyName()] : itemOrId;
+    const id = this.getItemKey(itemOrId);
     return id !== undefined && this._expanded.has(id);
   }
 
   /** Saves the current state of the detail view */
   saveDetailView(item: any) {
-    const id = item?.[this.getIdPropertyName()];
+    const id = this.getItemKey(item) as RowId;
     const state = this._expanded.get(id);
     // the panel element outlives its row node, so it can be saved even while its row is not rendered
     if (state?.panel) {
@@ -544,7 +546,7 @@ export class SlickRowDetailView {
 
       // we accept item/itemDetail, just get the one which has data
       const itemDetail = args.item || args.itemDetail;
-      const id = itemDetail[this.getIdPropertyName()];
+      const id = this.getItemKey(itemDetail) as RowId;
 
       // If we just want to load in a view directly we can use detailView property to do so
       const content = args.detailView ? args.detailView : this._options?.postTemplate?.(itemDetail);
@@ -613,7 +615,7 @@ export class SlickRowDetailView {
       sortable: false,
       alwaysRenderColumn: this._options.alwaysRenderColumn,
       cssClass: this._options.cssClass,
-      formatter: this.detailSelectionFormatter.bind(this)
+      formatter: Object.assign(this.detailSelectionFormatter.bind(this), { usesDataProvider: false })
     };
   }
 
@@ -624,6 +626,7 @@ export class SlickRowDetailView {
 
   /** The cell Formatter that shows the icon that will be used to toggle the Row Detail */
   protected detailSelectionFormatter(row: number, _cell: number, _val: any, _column: Column, dataContext: any, grid: SlickGrid): FormatterResultWithHtml | HTMLElement | '' {
+    this.getRowKey(row, dataContext);
     if (!this.checkExpandableOverride(row, dataContext, grid)) {
       return '';
     }
@@ -700,7 +703,7 @@ export class SlickRowDetailView {
 
   /** Resize the Row Detail View to the height of its content (capped by `maxRows`) */
   resizeDetailView(item: any) {
-    const id = item?.[this.getIdPropertyName()];
+    const id = this.getItemKey(item) as RowId;
     const state = this._expanded.get(id);
     const panel = state?.panel;
     if (!state || !panel?.isConnected) {
@@ -760,8 +763,62 @@ export class SlickRowDetailView {
     return this._grid?.getData<RowDetailDataProvider>()?.getIdPropertyName?.() || 'id';
   }
 
-  /** Row index of an item id, using the provider's `getRowById` when it has one */
+  /**
+   * Key of the row at grid row `row`, from the grid's data provider: the item id on a DataView or on items with an id,
+   * the row's index key otherwise. The key is remembered for the row's item, so the item-based methods also find
+   * the rows of a provider whose items have no id. Group and totals rows have no key.
+   */
+  protected getRowKey(row: number, item?: any): RowId | undefined {
+    if (item?.__group || item?.__groupTotals) {
+      return undefined;
+    }
+    const key = this._grid?.getDataProvider?.()?.rowKey(row);
+    if (key === undefined) {
+      return item?.[this.getIdPropertyName()];
+    }
+    if (item !== null && typeof item === 'object') {
+      this._itemKeys.set(item, key);
+    }
+    return key;
+  }
+
+  /** Key of an item the grid handed out (see `getRowKey`), else its id; a key or id passed as is is returned unchanged. */
+  protected getItemKey(itemOrKey: any): RowId | undefined {
+    if (itemOrKey === null || typeof itemOrKey !== 'object') {
+      return itemOrKey;
+    }
+    return this._itemKeys.get(itemOrKey) ?? itemOrKey[this.getIdPropertyName()];
+  }
+
+  /**
+   * Index keys are renumbered when rows are removed or inserted ahead of others (the provider's `keyVersion()` changes):
+   * the expanded rows can no longer be found, so their details are dropped. Returns true when it dropped them.
+   */
+  protected dropRenumberedRows(): boolean {
+    const provider = this._grid?.getDataProvider?.();
+    const keyVersion = provider?.keyVersion?.();
+    if (keyVersion === this._keyVersion) {
+      return false;
+    }
+    this._keyVersion = keyVersion;
+    if (provider?.rowKeyType !== 'index' || this._expanded.size === 0) {
+      return false;
+    }
+    this._expanded.forEach((state) => state.panel?.remove());
+    this._expanded.clear();
+    this._savedContent.clear();
+    this._rowIdsOutOfViewport = [];
+    this._itemKeys = new WeakMap();
+    return true;
+  }
+
+  /** Current grid row of a row key, from the grid's data provider (or the provider's `getRowById` when there is no grid provider) */
   protected getRowIndexById(id: RowId): number | undefined {
+    const provider = this._grid.getDataProvider?.();
+    if (provider) {
+      const row = provider.rowIndexFromKey(id);
+      return row !== undefined && row >= 0 ? row : undefined;
+    }
     const data = this._grid.getData<RowDetailDataProvider>();
     if (typeof data?.getRowById === 'function') {
       const row = data.getRowById(id);

@@ -12,10 +12,10 @@ import type {
   EditCommand,
   EditorConstructor,
   ExcelCopyBufferOption,
-  Formatter,
+  AnyFormatter,
   GridAutosizeColsModeValue,
   GridMenuOption,
-  ItemMetadata,
+  SlickDataProvider,
   SlickGridModel,
 } from './index.js';
 import type { SlickEditorLock } from '../slick.core.js';
@@ -25,13 +25,6 @@ export interface CellViewportRange {
   top: number;
   leftPx: number;
   rightPx: number;
-}
-
-export interface CustomDataView<T = any> {
-  getItem: (index: number) => T;
-  getItemMetadata(row: number, cell?: boolean | number): ItemMetadata | null;
-  getLength: () => number;
-  getCellValue?: (index: number, field: string) => T[keyof T];
 }
 
 export interface CssStyleHash {
@@ -49,6 +42,9 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
   columnResizeAriaLabelFormatter?: (column: C, width: number) => string;
   /** Defaults to `div.slick-cell.dnd, div.slick-cell.cell-reorder`, CSS selector of the closest cell ancestor that allows a row drag to start. */
   allowDragFromClosest?: string;
+
+  /** Extra edit gate: return false to make a cell read-only. Runs after the grid's own checks. */
+  allowEditFn?: (row: number, cell: number, grid: SlickGridModel, dataProvider: SlickDataProvider) => boolean;
   /** Shared pixel budgets and overflow behavior for pinned and sticky rows/columns. */
   docking?: DockingOption;
   /** CSS class name used on newly added row */
@@ -147,14 +143,36 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
    */
   customTooltip?: CustomTooltipOption;
 
+  /**
+   * The provider the grid reads and writes rows through. When omitted, the grid wraps its `data` with
+   * `DataProviderFactory`. Read at construction only; `setData()` then hands new data to this provider's
+   * `setSourceObject()`.
+   */
+  dataProvider?: SlickDataProvider;
+
   /** Data item column value extractor (getter) that can be used by the Excel like copy buffer plugin */
   dataItemColumnValueExtractor?: null | ((item: any, columnDef: C) => any);
 
   /** Default column width, is set to 80 when null */
   defaultColumnWidth?: number;
 
+  /**
+   * Convention for editors that do not declare one with a static `usesDataProvider`:
+   * `'item'` (default) calls `loadValue(item)` / `applyValue(item, state)`,
+   * `'dp'` calls `loadValue()` / `applyValue(state)`, the editor reading and writing through
+   * `args.dataProvider` at `args.rowIndex`.
+   */
+  defaultEditorApi?: 'item' | 'dp';
+
   /** Default cell Formatter that will be used by the grid */
-  defaultFormatter?: Formatter;
+  defaultFormatter?: AnyFormatter;
+
+  /**
+   * Convention for formatters (and column `asyncPostRender`) that do not declare one with `usesDataProvider`:
+   * `'item'` (default) calls `(row, cell, value, columnDef, dataContext, grid)`,
+   * `'dp'` calls `(row, cell, value, columnDef, grid, dataProvider, hasRow)`.
+   */
+  defaultFormatterApi?: 'item' | 'dp';
 
   /** Escape hatch geared towards testing Slickgrid in JSDOM based environments to circumvent the lack of stylesheet.ownerNode and clientWidth calculations */
   devMode?: false | { ownerNodeIndex?: number; containerClientWidth?: number; };
@@ -271,7 +289,7 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
   forceSyncScrolling?: boolean;
 
   /** Formatter classes factory */
-  formatterFactory?: { getFormatter: (col: C) => Formatter; } | null;
+  formatterFactory?: { getFormatter: (col: C) => AnyFormatter; } | null;
 
   /** Unified permanent pinning for columns and rows. */
   pinning?: PinningOption;
@@ -290,6 +308,12 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
 
   /** Should we log the sanitized html? */
   logSanitizedHtml?: boolean;
+
+  /**
+   * Log (once per site, via `console.warn`) every formatter, editor or other object the grid calls through a superseded
+   * convention, with the upgrade path. Off by default; turn it on to list what a page still needs to convert.
+   */
+  logDeprecatedMethods?: boolean;
 
   /**
    * Defaults to 5000, max number of rows that we'll consider doing a partial rowspan remapping.

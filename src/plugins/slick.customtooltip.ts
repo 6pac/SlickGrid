@@ -1,4 +1,4 @@
-import type { CancellablePromiseWrapper, Column, CustomDataView, CustomTooltipOption, Formatter, FormatterResultWithHtml, FormatterResultWithText, GridOption } from '../models/index.js';
+import type { AnyFormatter, CancellablePromiseWrapper, Column, CustomTooltipOption, FormatterResultWithHtml, FormatterResultWithText, GridOption } from '../models/index.js';
 import { BindingEventService as BindingEventService_, type SlickEventData, SlickEventHandler as SlickEventHandler_, Utils as Utils_ } from '../slick.core.js';
 import type { SlickGrid } from '../slick.grid.js';
 
@@ -90,7 +90,6 @@ export class SlickCustomTooltip {
   // protected props
   protected _cancellablePromise?: CancellablePromiseWrapper;
   protected _cellNodeElm?: HTMLDivElement;
-  protected _dataView?: CustomDataView | null;
   protected _grid!: SlickGrid;
   protected _gridOptions!: GridOption;
   protected _tooltipElm?: HTMLDivElement;
@@ -129,8 +128,6 @@ export class SlickCustomTooltip {
    */
   init(grid: SlickGrid) {
     this._grid = grid;
-    const _data = grid?.getData() || [];
-    this._dataView = Array.isArray(_data) ? null : _data as CustomDataView;
     this._gridOptions = (grid.getOptions() || {}) as GridOption;
     this._options = Utils.extend(true, {}, this._defaults, this._gridOptions.customTooltip, this.tooltipOptions);
     this._eventHandler
@@ -303,7 +300,7 @@ export class SlickCustomTooltip {
       const cell = (targetClassName && /l\d+/.exec(targetClassName || '')) ? this._grid.getCellFromEvent(e) : null;
 
       if (cell) {
-        const item = this._dataView ? this._dataView.getItem(cell.row) : this._grid.getDataItem(cell.row);
+        const item = this._grid.getDataItem(cell.row);
         const columnDef = this._grid.getColumns()[cell.cell];
         this._cellNodeElm = this._grid.getCellNode(cell.row, cell.cell) as HTMLDivElement;
         this._cellTooltipOptions = Utils.extend(true, {}, this._options, columnDef?.customTooltip);
@@ -386,7 +383,7 @@ export class SlickCustomTooltip {
    * then create a temporary html element to easily retrieve the first [title=""] attribute text content
    * also clear the "title" attribute from the grid div text content so that it won't show also as a 2nd browser tooltip
    */
-  protected renderRegularTooltip(formatterOrText: Formatter | string | undefined, cell: { row: number; cell: number; }, value: any, columnDef: Column, item: any) {
+  protected renderRegularTooltip(formatterOrText: AnyFormatter | string | undefined, cell: { row: number; cell: number; }, value: any, columnDef: Column, item: any) {
     const tmpDiv = document.createElement('div');
     this._grid.applyHtmlCode(tmpDiv, this.parseFormatterAndSanitize(formatterOrText, cell, value, columnDef, item));
     this._hasMultipleTooltips = (this._cellNodeElm?.querySelectorAll(TOOLTIP_SELECTOR).length || 0) > 1;
@@ -586,9 +583,9 @@ export class SlickCustomTooltip {
    * Parse the Custom Formatter (when provided) or return directly the text when it is already a string.
    * We will also sanitize the text in both cases before returning it so that it can be used safely.
    */
-  protected parseFormatterAndSanitize(formatterOrText: Formatter | string | undefined, cell: { row: number; cell: number; }, value: any, columnDef: Column, item: unknown): string | HTMLElement {
+  protected parseFormatterAndSanitize(formatterOrText: AnyFormatter | string | undefined, cell: { row: number; cell: number; }, value: any, columnDef: Column, item: unknown): string | HTMLElement {
     if (typeof formatterOrText === 'function') {
-      const tooltipResult = formatterOrText(cell.row, cell.cell, value, columnDef, item, this._grid);
+      const tooltipResult = this._grid.callFormatter(formatterOrText, cell.row, cell.cell, value, columnDef, item);
       const formatterText = (Object.prototype.toString.call(tooltipResult) !== '[object Object]' ? tooltipResult : (tooltipResult as FormatterResultWithHtml).html || (tooltipResult as FormatterResultWithText).text);
       if (formatterText instanceof HTMLElement) {
         return formatterText;
@@ -601,7 +598,7 @@ export class SlickCustomTooltip {
   }
 
 
-  protected renderTooltipFormatter(formatter: Formatter | string | undefined, cell: { row: number; cell: number; }, value: any, columnDef: Column, item: unknown, tooltipText?: string, inputTitleElm?: Element | null) {
+  protected renderTooltipFormatter(formatter: AnyFormatter | string | undefined, cell: { row: number; cell: number; }, value: any, columnDef: Column, item: unknown, tooltipText?: string, inputTitleElm?: Element | null) {
     // create the tooltip DOM element with the text returned by the Formatter
     this._tooltipElm = document.createElement('div');
     const customClassName = this._cellTooltipOptions.className && this._cellTooltipOptions.className !== this._defaults.className

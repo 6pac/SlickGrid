@@ -1,0 +1,143 @@
+<!DOCTYPE HTML>
+<html>
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <link rel="shortcut icon" type="image/ico" href="favicon.ico" />
+  <title>SlickGrid example: Formatter and editor conventions</title>
+  <link rel="stylesheet" href="../dist/styles/css/slick-icons.css" type="text/css"/>
+  <link rel="stylesheet" href="../dist/styles/css/example-demo.css" type="text/css"/>
+  <link rel="stylesheet" href="../dist/styles/css/slick-alpine-theme.css" type="text/css"/>
+  <style>
+    #warnings { font-family: monospace; font-size: 11px; white-space: pre-wrap; max-height: 260px; overflow: auto; border: 1px solid #ddd; padding: 4px; }
+  </style>
+</head>
+<body>
+<h2 class="title">Example - Formatter and editor conventions</h2>
+<div style="position:relative">
+  <div style="width:640px;">
+    <div class="grid-header" style="width:100%">
+      <label>Tasks (plain array)</label>
+    </div>
+    <div id="myGrid" class="slick-container" style="width:100%;height:340px;"></div>
+  </div>
+
+  <div class="options-panel">
+    <h2>
+      <a href="./index.html" style="text-decoration: none; font-size: 22px">&#x2302;</a>
+      Demonstrates:
+    </h2>
+    <ul>
+      <li>Formatters and editors in the original item convention and in the DataProvider convention, side by side on one grid. Each is called in its own convention.</li>
+      <li><code>logDeprecatedMethods: true</code> logs each formatter or editor that is still in the item convention, or that relies on the grid default, once per column. Each message includes the upgrade path.</li>
+      <li>A function flagged <code>usesDataProvider = false</code> declares the item convention and is not logged.</li>
+    </ul>
+    <p>Edit a cell in the <b>Owner (legacy)</b> column to see the editor message.</p>
+    <h2>Deprecation messages</h2>
+    <div id="warnings" data-test="warnings"></div>
+    <h2>View Source:</h2>
+    <ul>
+      <li><a href="https://github.com/6pac/SlickGrid/blob/master/examples/example-data-provider-conventions.html" target="_sourcewindow"> View the source for this example on Github</a></li>
+    </ul>
+  </div>
+</div>
+
+<script src="../dist/browser/slick.core.js"></script>
+<script src="../dist/browser/slick.interactions.js"></script>
+<script src="../dist/browser/slick.grid.js"></script>
+<script src="../dist/browser/slick.formatters.js"></script>
+<script src="../dist/browser/slick.editors.js"></script>
+
+<script>
+  // show the grid's console.warn deprecation messages on the page as well
+  const warn = console.warn.bind(console);
+  console.warn = (...args) => {
+    warn(...args);
+    if (String(args[0]).startsWith('[SlickGrid deprecation]')) {
+      const el = document.querySelector('#warnings');
+      el.textContent += `${args[0]}\n\n`;
+    }
+  };
+
+  // 1. Item convention, no flag: logged, with the upgrade path
+  function legacyTitleFormatter(row, cell, value, columnDef, dataContext, grid) {
+    return `<b>${dataContext.title}</b>`;
+  }
+
+  // 2. Item convention, declared: not logged
+  function declaredDurationFormatter(row, cell, value, columnDef, dataContext, grid) {
+    return `${value} day${value === 1 ? '' : 's'}`;
+  }
+  declaredDurationFormatter.usesDataProvider = false;
+
+  // 3. DataProvider convention: reads other columns through the provider
+  const progressFormatter = Slick.markDPFormatter((row, cell, value, columnDef, grid, dataProvider, hasRow) => {
+    const done = dataProvider.getValueByColName(row, 'done');
+    return done ? '100% (done)' : `${value}%`;
+  });
+
+  // 4. Item-convention editor class, no flag: logged on first use
+  class LegacyUpperEditor {
+    constructor(args) {
+      this.args = args;
+      this.input = document.createElement('input');
+      this.input.className = 'editor-text';
+      args.container.appendChild(this.input);
+      this.input.focus();
+    }
+    loadValue(item) { this.value = item[this.args.column.field] ?? ''; this.input.value = this.value; }
+    serializeValue() { return this.input.value.toUpperCase(); }
+    applyValue(item, state) { item[this.args.column.field] = state; }
+    isValueChanged() { return this.input.value.toUpperCase() !== this.value; }
+    validate() { return { valid: true, msg: null }; }
+    focus() { this.input.focus(); }
+    destroy() { this.input.remove(); }
+  }
+
+  // 5. DataProvider-convention editor class: reads and writes through args.dataProvider
+  class TrimmedTextEditor {
+    static usesDataProvider = true;
+    constructor(args) {
+      this.args = args;
+      this.input = document.createElement('input');
+      this.input.className = 'editor-text';
+      args.container.appendChild(this.input);
+      this.input.focus();
+    }
+    loadValue() {
+      const { dataProvider, rowIndex, column } = this.args;
+      this.value = dataProvider.rowIsLoaded(rowIndex) ? dataProvider.getValueByColName(rowIndex, column.field) ?? '' : '';
+      this.input.value = this.value;
+    }
+    serializeValue() { return this.input.value.trim(); }
+    applyValue(state) { this.args.dataProvider.setValueByColName(this.args.rowIndex, this.args.column.field, state); }
+    isValueChanged() { return this.input.value.trim() !== this.value; }
+    validate() { return { valid: true, msg: null }; }
+    focus() { this.input.focus(); }
+    destroy() { this.input.remove(); }
+  }
+
+  var data = [];
+  for (let i = 0; i < 30; i++) {
+    data.push({ id: i, title: `Task ${i + 1}`, duration: (i % 5) + 1, progress: (i * 13) % 100, done: i % 4 === 0, owner: ['kim', 'lee', 'sam'][i % 3], notes: '' });
+  }
+
+  const columns = [
+    { id: 'title', name: 'Title (legacy)', field: 'title', width: 110, formatter: legacyTitleFormatter, editor: TrimmedTextEditor },
+    { id: 'duration', name: 'Duration (declared)', field: 'duration', width: 130, formatter: declaredDurationFormatter },
+    { id: 'progress', name: 'Progress (DP)', field: 'progress', width: 110, formatter: progressFormatter, editor: Slick.Editors.Integer },
+    { id: 'done', name: 'Done', field: 'done', width: 60, formatter: Slick.Formatters.Checkmark, editor: Slick.Editors.Checkbox },
+    { id: 'owner', name: 'Owner (legacy)', field: 'owner', width: 110, editor: LegacyUpperEditor },
+    { id: 'notes', name: 'Notes (DP)', field: 'notes', width: 110, editor: TrimmedTextEditor },
+  ];
+
+  var grid = new Slick.Grid('#myGrid', data, columns, {
+    editable: true,
+    enableCellNavigation: true,
+    asyncEditorLoading: false,
+    autoEdit: false,
+    logDeprecatedMethods: true,
+  });
+  grid.onCellChange.subscribe((e, args) => { grid.invalidateRow(args.row); grid.render(); });
+</script>
+</body>
+</html>

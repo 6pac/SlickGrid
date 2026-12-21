@@ -1,20 +1,20 @@
 {
   "meta": {
-    "generatedAt": "2026-11-08T05:14:52.760Z",
-    "repo": "/home/ghislainb/sourcecode/SlickGrid",
+    "generatedAt": "2026-12-19T21:47:46.651Z",
+    "repo": "/Users/benmc/Documents/Slickgrid-DataProvider/SlickGrid-6pac",
     "counts": {
-      "gridOptions": 115,
-      "gridOptionsWithDoc": 114,
-      "gridOptionsWithDefault": 93,
-      "columns": 52,
-      "gridEvents": 61,
-      "gridMethods": 154,
+      "gridOptions": 124,
+      "gridOptionsWithDoc": 123,
+      "gridOptionsWithDefault": 96,
+      "columns": 53,
+      "gridEvents": 63,
+      "gridMethods": 158,
       "dataViewOptions": 2,
       "dataViewEvents": 9,
-      "dataViewMethods": 56,
+      "dataViewMethods": 67,
       "plugins": 20,
       "controls": 4,
-      "coreClasses": 15,
+      "coreClasses": 21,
       "editors": 8,
       "formatters": 5,
       "enums": 1
@@ -22,11 +22,41 @@
   },
   "gridOptions": [
     {
+      "name": "ariaLabel",
+      "type": "string",
+      "optional": true,
+      "description": "Accessible name for the grid."
+    },
+    {
+      "name": "ariaLabelledBy",
+      "type": "string",
+      "optional": true,
+      "description": "ID of the element that names the grid."
+    },
+    {
+      "name": "keyboardColumnResizeStep",
+      "type": "number",
+      "optional": true,
+      "description": "Width change in pixels per arrow key press on a column resize handle. Defaults to 10."
+    },
+    {
+      "name": "columnResizeAriaLabelFormatter",
+      "type": "(column: C, width: number) => string",
+      "optional": true,
+      "description": "Provides the accessible name for a column resize handle."
+    },
+    {
       "name": "allowDragFromClosest",
       "type": "string",
       "optional": true,
       "description": "Defaults to `div.slick-cell.dnd, div.slick-cell.cell-reorder`, CSS selector of the closest cell ancestor that allows a row drag to start.",
       "default": "div.slick-cell.dnd, div.slick-cell.cell-reorder"
+    },
+    {
+      "name": "allowEditFn",
+      "type": "(row: number, cell: number, grid: SlickGridModel, dataProvider: SlickDataProvider) => boolean",
+      "optional": true,
+      "description": "Extra edit gate: return false to make a cell read-only. Runs after the grid's own checks."
     },
     {
       "name": "docking",
@@ -126,9 +156,9 @@
     },
     {
       "name": "autoHeight",
-      "type": "boolean",
+      "type": "boolean | AutoHeightOption",
       "optional": true,
-      "description": "Defaults to false, which leads to automatically adjust the size (height) of the grid to display the entire content without any scrolling in the grid."
+      "description": "Defaults to false. When enabled, adjusts the grid height to display the entire content without vertical scrolling in the grid.\nYou can also provide an object to enable it with extra options, for example `{ stickyHeader: true }` to keep the headers visible while scrolling the page.\nNote: when reading this option, use a truthy check (e.g. `!!gridOptions.autoHeight`) since it can be an object."
     },
     {
       "name": "autosizeColsMode",
@@ -211,6 +241,12 @@
       "description": "Custom Tooltip Options, the tooltip could be defined in any of the Column Definition or in the Grid Options,\nit will first try to find it in the Column that the user is hovering over or else (when not found) go and try to find it in the Grid Options"
     },
     {
+      "name": "dataProvider",
+      "type": "SlickDataProvider",
+      "optional": true,
+      "description": "The provider the grid reads and writes rows through. When omitted, the grid wraps its `data` with\n`DataProviderFactory`. Read at construction only; `setData()` then hands new data to this provider's\n`setSourceObject()`."
+    },
+    {
       "name": "dataItemColumnValueExtractor",
       "type": "null | ((item: any, columnDef: C) => any)",
       "optional": true,
@@ -225,11 +261,25 @@
       "default": 80
     },
     {
+      "name": "defaultEditorApi",
+      "type": "'item' | 'dp'",
+      "optional": true,
+      "description": "Convention for editors that do not declare one with a static `usesDataProvider`:\n`'item'` (default) calls `loadValue(item)` / `applyValue(item, state)`,\n`'dp'` calls `loadValue()` / `applyValue(state)`, the editor reading and writing through\n`args.dataProvider` at `args.rowIndex`.",
+      "default": "item"
+    },
+    {
       "name": "defaultFormatter",
-      "type": "Formatter",
+      "type": "AnyFormatter",
       "optional": true,
       "description": "Default cell Formatter that will be used by the grid",
-      "default": "this.defaultFormatter"
+      "default": "markDPFormatter(this.defaultFormatter)"
+    },
+    {
+      "name": "defaultFormatterApi",
+      "type": "'item' | 'dp'",
+      "optional": true,
+      "description": "Convention for formatters (and column `asyncPostRender`) that do not declare one with `usesDataProvider`:\n`'item'` (default) calls `(row, cell, value, columnDef, dataContext, grid)`,\n`'dp'` calls `(row, cell, value, columnDef, grid, dataProvider, hasRow)`.",
+      "default": "item"
     },
     {
       "name": "devMode",
@@ -431,7 +481,7 @@
     },
     {
       "name": "formatterFactory",
-      "type": "{ getFormatter: (col: C) => Formatter; } | null",
+      "type": "{ getFormatter: (col: C) => AnyFormatter; } | null",
       "optional": true,
       "description": "Formatter classes factory",
       "default": null
@@ -474,6 +524,13 @@
       "type": "boolean",
       "optional": true,
       "description": "Should we log the sanitized html?"
+    },
+    {
+      "name": "logDeprecatedMethods",
+      "type": "boolean",
+      "optional": true,
+      "description": "Log (once per site, via `console.warn`) every formatter, editor or other object the grid calls through a superseded\nconvention, with the upgrade path. Off by default; turn it on to list what a page still needs to convert.",
+      "default": false
     },
     {
       "name": "maxPartialRowSpanRemap",
@@ -814,9 +871,9 @@
     },
     {
       "name": "asyncPostRender",
-      "type": "(domCellNode: HTMLElement, row: number, dataContext: TData, columnDef: Column, process?: boolean) => void",
+      "type": "(((domCellNode: HTMLElement, row: number, dataContext: TData, columnDef: Column, process?: boolean) => void) & { usesDataProvider?: boolean; }) | DataProviderAsyncPostRender",
       "optional": true,
-      "description": "async background post-rendering formatter"
+      "description": "async background post-rendering formatter. Called like formatters: in the DataProvider convention\n`(node, row, grid, columnDef, process)` when flagged `usesDataProvider: true` (or by `defaultFormatterApi: 'dp'`)."
     },
     {
       "name": "asyncPostRenderCleanup",
@@ -958,15 +1015,15 @@
     },
     {
       "name": "formatter",
-      "type": "Formatter<TData>",
+      "type": "AnyFormatter<TData>",
       "optional": true,
       "description": "Formatter function is meant to format, or visually change, the data shown in the grid (UI) in a different way without affecting the source."
     },
     {
       "name": "formatterOverride",
-      "type": "{ ReturnsTextOnly: boolean; } | FormatterOverrideCallback",
+      "type": "{ ReturnsTextOnly: boolean; } | FormatterOverrideCallback | DataProviderFormatter",
       "optional": true,
-      "description": "Formatter override function"
+      "description": "Formatter override function, used by autosize; called in the same convention as `formatter`."
     },
     {
       "name": "grouping",
@@ -1117,6 +1174,12 @@
       "type": "number",
       "optional": true,
       "description": "column width request when resizing"
+    },
+    {
+      "name": "viewColIndex",
+      "type": "number",
+      "optional": true,
+      "description": "Set by the grid from `dataProvider.colIndexFromName(field)` for providers that address columns by index."
     }
   ],
   "gridEvents": [
@@ -1200,6 +1263,71 @@
             "name": "column",
             "type": "Column",
             "optional": false
+          },
+          {
+            "name": "provider",
+            "type": "SlickDataProvider",
+            "optional": true
+          }
+        ]
+      },
+      "description": ""
+    },
+    {
+      "name": "onAutoAddNewRow",
+      "payload": "OnAutoAddNewRowEventArgs",
+      "args": {
+        "typeName": "OnAutoAddNewRowEventArgs",
+        "fields": [
+          {
+            "name": "grid",
+            "type": "SlickGrid",
+            "optional": false
+          },
+          {
+            "name": "column",
+            "type": "Column",
+            "optional": false
+          },
+          {
+            "name": "provider",
+            "type": "SlickDataProvider",
+            "optional": false
+          }
+        ]
+      },
+      "description": ""
+    },
+    {
+      "name": "onAfterAutoAddNewRow",
+      "payload": "OnAfterAutoAddNewRowEventArgs",
+      "args": {
+        "typeName": "OnAfterAutoAddNewRowEventArgs",
+        "fields": [
+          {
+            "name": "grid",
+            "type": "SlickGrid",
+            "optional": false
+          },
+          {
+            "name": "column",
+            "type": "Column",
+            "optional": false
+          },
+          {
+            "name": "provider",
+            "type": "SlickDataProvider",
+            "optional": false
+          },
+          {
+            "name": "item",
+            "type": "any",
+            "optional": false
+          },
+          {
+            "name": "row",
+            "type": "number",
+            "optional": true
           }
         ]
       },
@@ -1339,6 +1467,11 @@
           {
             "name": "compositeEditorOptions",
             "type": "CompositeEditorOption",
+            "optional": true
+          },
+          {
+            "name": "provider",
+            "type": "SlickDataProvider",
             "optional": true
           }
         ]
@@ -1604,6 +1737,26 @@
             "name": "column",
             "type": "Column",
             "optional": false
+          },
+          {
+            "name": "command",
+            "type": "'execute' | 'undo'",
+            "optional": true
+          },
+          {
+            "name": "serializedValue",
+            "type": "any",
+            "optional": true
+          },
+          {
+            "name": "prevSerializedValue",
+            "type": "any",
+            "optional": true
+          },
+          {
+            "name": "provider",
+            "type": "SlickDataProvider",
+            "optional": true
           }
         ]
       },
@@ -3600,13 +3753,13 @@
     {
       "name": "setData",
       "group": "Column Management - Autosizing",
-      "signature": "setData(newData: CustomDataView<TData> | TData[], scrollToTop?: boolean): void",
+      "signature": "setData(newData: GridDataSource<TData>, scrollToTop?: boolean): void",
       "params": [
         {
           "name": "newData",
-          "type": "CustomDataView<TData> | TData[]",
+          "type": "GridDataSource<TData>",
           "optional": false,
-          "description": "New databinding source using a regular JavaScript array.. or a custom object exposing getItem(index) and getLength() functions."
+          "description": "New databinding source: a plain array, a SlickDataView, or a data provider."
         },
         {
           "name": "scrollToTop",
@@ -3642,6 +3795,14 @@
       "description": "Returns the databinding item at a given position."
     },
     {
+      "name": "getDataProvider",
+      "group": "Column Management - Autosizing",
+      "signature": "getDataProvider(): SlickDataProvider<TData>",
+      "params": [],
+      "returns": "SlickDataProvider<TData>",
+      "description": "The provider the grid reads and writes rows through; there always is one."
+    },
+    {
       "name": "getCellValue",
       "group": "Column Management - Autosizing",
       "signature": "getCellValue(i: number, field: string): TData[keyof TData]",
@@ -3660,7 +3821,7 @@
         }
       ],
       "returns": "TData[keyof TData]",
-      "description": "Returns the value of a single field for a given row index.\n\nWhen the databinding source is a `CustomDataView` that implements the optional\n`getCellValue(index, field)` accessor, that method is used directly. This allows\ncolumn-oriented (or otherwise non row-materializing) data sources to return a\nsingle cell value without first having to build a full row object via `getItem()`,\nwhich can be expensive when called repeatedly (e.g. during column content auto-sizing).\n\nFalls back to `getDataItem(i)[field]` for plain arrays or data sources that don't\nimplement `getCellValue`."
+      "description": "Returns the value of a single field for a given row index, read through the data provider's\n`getValueByColName(row, field)`, so a column-oriented provider never builds a row object for it."
     },
     {
       "name": "hasDataView",
@@ -3684,6 +3845,105 @@
       ],
       "returns": "ItemMetadata | null",
       "description": "Returns item metadata by a row index when it exists"
+    },
+    {
+      "name": "callFormatter",
+      "group": "Column Management - Autosizing",
+      "signature": "callFormatter(formatter: AnyFormatter | FormatterOverrideCallback, row: number, cell: number, value: any, columnDef: C, dataContext?: TData, hasRow?): ReturnType<Formatter>",
+      "params": [
+        {
+          "name": "formatter",
+          "type": "AnyFormatter | FormatterOverrideCallback",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "row",
+          "type": "number",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "cell",
+          "type": "number",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "value",
+          "type": "any",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "columnDef",
+          "type": "C",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "dataContext",
+          "type": "TData",
+          "optional": true,
+          "description": ""
+        },
+        {
+          "name": "hasRow",
+          "type": "",
+          "optional": true,
+          "description": ""
+        }
+      ],
+      "returns": "ReturnType<Formatter>",
+      "description": "Calls a formatter in its own convention: `(row, cell, value, columnDef, grid, dataProvider, hasRow)` when it is flagged\n`usesDataProvider: true` (or unflagged with `defaultFormatterApi: 'dp'`), otherwise `(row, cell, value, columnDef, dataContext, grid)`."
+    },
+    {
+      "name": "logDeprecated",
+      "group": "Column Management - Autosizing",
+      "signature": "logDeprecated(site: unknown, subKey: string, message: string | (() => string)): void",
+      "params": [
+        {
+          "name": "site",
+          "type": "unknown",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "subKey",
+          "type": "string",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "message",
+          "type": "string | (() => string)",
+          "optional": false,
+          "description": ""
+        }
+      ],
+      "returns": "void",
+      "description": "Logs a deprecation once per `site` and `subKey` (e.g. a formatter function and a column id) with `console.warn`,\nonly when the `logDeprecatedMethods` grid option is on. The message may be a function so it is only built when logged."
+    },
+    {
+      "name": "editorUsesDataProvider",
+      "group": "Column Management - Autosizing",
+      "signature": "editorUsesDataProvider(editor: Editor | EditorConstructor | null | undefined, columnDef?: C): boolean",
+      "params": [
+        {
+          "name": "editor",
+          "type": "Editor | EditorConstructor | null | undefined",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "columnDef",
+          "type": "C",
+          "optional": true,
+          "description": ""
+        }
+      ],
+      "returns": "boolean",
+      "description": "Whether an editor is called in the DataProvider convention (`loadValue()` / `applyValue(state)`): its static\n`usesDataProvider` flag when it has one, otherwise the `defaultEditorApi` option; an unflagged editor is logged\nwhen `logDeprecatedMethods` is on. The composite editor calls it for each of its editors."
     },
     {
       "name": "resetActiveCell",
@@ -4247,10 +4507,17 @@
     {
       "name": "invalidateRowHeights",
       "group": "Column Management - Autosizing",
-      "signature": "invalidateRowHeights(): void",
-      "params": [],
+      "signature": "invalidateRowHeights(rows?: number[]): void",
+      "params": [
+        {
+          "name": "rows",
+          "type": "number[]",
+          "optional": true,
+          "description": "- The rows whose height changed. When provided, only those rows are\nre-rendered and the other rendered rows are moved to their new positions; when omitted, the\nwhole grid is invalidated and re-rendered."
+        }
+      ],
       "returns": "void",
-      "description": "Invalidate all row heights (variable row height mode) and fully re-render the grid.\nCall this after the values driving `rowHeightProvider` (or, with the default provider, the\nitem metadata heights) have changed without a change in row count; the row position index\nis then rebuilt with the new heights."
+      "description": "Invalidate row heights (variable row height mode) and re-render.\nCall this after the values driving `rowHeightProvider` (or, with the default provider, the\nitem metadata heights) have changed without a change in row count; the row position index\nis then rebuilt with the new heights."
     },
     {
       "name": "updateRowCount",
@@ -5325,7 +5592,7 @@
       "signature": "getData(): U",
       "params": [],
       "returns": "U",
-      "description": "Returns an array of every data object, unless you're using DataView in which case it returns a DataView object."
+      "description": "Returns the databinding source: the array, the SlickDataView, or the data provider the grid was given."
     }
   ],
   "dataViewOptions": [
@@ -6172,6 +6439,206 @@
       "description": "Update an item in a sorted dataset (a Sort function must be defined)"
     },
     {
+      "name": "getValueByColName",
+      "group": "",
+      "signature": "getValueByColName(i: number, colName: string)",
+      "params": [
+        {
+          "name": "i",
+          "type": "number",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "colName",
+          "type": "string",
+          "optional": false,
+          "description": ""
+        }
+      ],
+      "returns": "",
+      "description": "Read a field of the row at view row `i`."
+    },
+    {
+      "name": "setValueByColName",
+      "group": "",
+      "signature": "setValueByColName(i: number, colName: string, value: any)",
+      "params": [
+        {
+          "name": "i",
+          "type": "number",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "colName",
+          "type": "string",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "value",
+          "type": "any",
+          "optional": false,
+          "description": ""
+        }
+      ],
+      "returns": "",
+      "description": "Write a field of the row at view row `i`, then mark the item updated so the view refreshes."
+    },
+    {
+      "name": "rowIsLoaded",
+      "group": "",
+      "signature": "rowIsLoaded(i: number)",
+      "params": [
+        {
+          "name": "i",
+          "type": "number",
+          "optional": false,
+          "description": ""
+        }
+      ],
+      "returns": "",
+      "description": "Whether view row `i` exists and holds an item."
+    },
+    {
+      "name": "rowDataAsDict",
+      "group": "",
+      "signature": "rowDataAsDict(i: number)",
+      "params": [
+        {
+          "name": "i",
+          "type": "number",
+          "optional": false,
+          "description": ""
+        }
+      ],
+      "returns": "",
+      "description": "The item at view row `i`, as a key/value object."
+    },
+    {
+      "name": "getLengthUnfiltered",
+      "group": "",
+      "signature": "getLengthUnfiltered()",
+      "params": [],
+      "returns": "",
+      "description": "Number of underlying items, before filtering and paging."
+    },
+    {
+      "name": "getValueByColNameUnfiltered",
+      "group": "",
+      "signature": "getValueByColNameUnfiltered(i: number, colName: string)",
+      "params": [
+        {
+          "name": "i",
+          "type": "number",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "colName",
+          "type": "string",
+          "optional": false,
+          "description": ""
+        }
+      ],
+      "returns": "",
+      "description": "Read a field of the underlying item at index `i`, before filtering and paging."
+    },
+    {
+      "name": "setValueByColNameUnfiltered",
+      "group": "",
+      "signature": "setValueByColNameUnfiltered(i: number, colName: string, value: any)",
+      "params": [
+        {
+          "name": "i",
+          "type": "number",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "colName",
+          "type": "string",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "value",
+          "type": "any",
+          "optional": false,
+          "description": ""
+        }
+      ],
+      "returns": "",
+      "description": "Write a field of the underlying item at index `i`, before filtering and paging; the view is not refreshed."
+    },
+    {
+      "name": "getRowUnfiltered",
+      "group": "",
+      "signature": "getRowUnfiltered(i: number)",
+      "params": [
+        {
+          "name": "i",
+          "type": "number",
+          "optional": false,
+          "description": ""
+        }
+      ],
+      "returns": "",
+      "description": "The underlying item at index `i`, before filtering and paging."
+    },
+    {
+      "name": "rowDataAsDictUnfiltered",
+      "group": "",
+      "signature": "rowDataAsDictUnfiltered(i: number)",
+      "params": [
+        {
+          "name": "i",
+          "type": "number",
+          "optional": false,
+          "description": ""
+        }
+      ],
+      "returns": "",
+      "description": "The underlying item at index `i` as a key/value object, before filtering and paging."
+    },
+    {
+      "name": "setRowUnfiltered",
+      "group": "",
+      "signature": "setRowUnfiltered(_i: number, item: TData)",
+      "params": [
+        {
+          "name": "_i",
+          "type": "number",
+          "optional": false,
+          "description": ""
+        },
+        {
+          "name": "item",
+          "type": "TData",
+          "optional": false,
+          "description": ""
+        }
+      ],
+      "returns": "",
+      "description": "Replace an item; it is found by its id, so the index is only there for the old signature."
+    },
+    {
+      "name": "rowIsLoadedUnfiltered",
+      "group": "",
+      "signature": "rowIsLoadedUnfiltered(i: number)",
+      "params": [
+        {
+          "name": "i",
+          "type": "number",
+          "optional": false,
+          "description": ""
+        }
+      ],
+      "returns": "",
+      "description": "Whether underlying index `i` exists and holds an item, before filtering and paging."
+    },
+    {
       "name": "getItemCount",
       "group": "",
       "signature": "getItemCount()",
@@ -6497,12 +6964,12 @@
             {
               "name": "loadValue",
               "group": "",
-              "signature": "loadValue(item: any)",
+              "signature": "loadValue(item?: any)",
               "params": [
                 {
                   "name": "item",
                   "type": "any",
-                  "optional": false,
+                  "optional": true,
                   "description": ""
                 }
               ],
@@ -6520,17 +6987,11 @@
             {
               "name": "applyValue",
               "group": "",
-              "signature": "applyValue(item: any, state: any)",
+              "signature": "applyValue(values: any[])",
               "params": [
                 {
-                  "name": "item",
-                  "type": "any",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "state",
-                  "type": "any",
+                  "name": "values",
+                  "type": "any[]",
                   "optional": false,
                   "description": ""
                 }
@@ -6596,12 +7057,12 @@
             {
               "name": "loadValue",
               "group": "",
-              "signature": "loadValue(item: any)",
+              "signature": "loadValue(item?: any)",
               "params": [
                 {
                   "name": "item",
                   "type": "any",
-                  "optional": false,
+                  "optional": true,
                   "description": ""
                 }
               ],
@@ -6619,17 +7080,11 @@
             {
               "name": "applyValue",
               "group": "",
-              "signature": "applyValue(item: any, state: any)",
+              "signature": "applyValue(values: any[])",
               "params": [
                 {
-                  "name": "item",
-                  "type": "any",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "state",
-                  "type": "any",
+                  "name": "values",
+                  "type": "any[]",
                   "optional": false,
                   "description": ""
                 }
@@ -6703,12 +7158,12 @@
             {
               "name": "loadValue",
               "group": "",
-              "signature": "loadValue(item: any)",
+              "signature": "loadValue(item?: any)",
               "params": [
                 {
                   "name": "item",
                   "type": "any",
-                  "optional": false,
+                  "optional": true,
                   "description": ""
                 }
               ],
@@ -6726,17 +7181,11 @@
             {
               "name": "applyValue",
               "group": "",
-              "signature": "applyValue(item: any, state: number | string)",
+              "signature": "applyValue(values: any[])",
               "params": [
                 {
-                  "name": "item",
-                  "type": "any",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "state",
-                  "type": "number | string",
+                  "name": "values",
+                  "type": "any[]",
                   "optional": false,
                   "description": ""
                 }
@@ -6810,12 +7259,12 @@
             {
               "name": "loadValue",
               "group": "",
-              "signature": "loadValue(item: any)",
+              "signature": "loadValue(item?: any)",
               "params": [
                 {
                   "name": "item",
                   "type": "any",
-                  "optional": false,
+                  "optional": true,
                   "description": ""
                 }
               ],
@@ -6833,17 +7282,11 @@
             {
               "name": "applyValue",
               "group": "",
-              "signature": "applyValue(item: any, state: any)",
+              "signature": "applyValue(values: any[])",
               "params": [
                 {
-                  "name": "item",
-                  "type": "any",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "state",
-                  "type": "any",
+                  "name": "values",
+                  "type": "any[]",
                   "optional": false,
                   "description": ""
                 }
@@ -6909,12 +7352,12 @@
             {
               "name": "loadValue",
               "group": "",
-              "signature": "loadValue(item: any)",
+              "signature": "loadValue(item?: any)",
               "params": [
                 {
                   "name": "item",
                   "type": "any",
-                  "optional": false,
+                  "optional": true,
                   "description": ""
                 }
               ],
@@ -6932,17 +7375,11 @@
             {
               "name": "applyValue",
               "group": "",
-              "signature": "applyValue(item: any, state: any)",
+              "signature": "applyValue(values: any[])",
               "params": [
                 {
-                  "name": "item",
-                  "type": "any",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "state",
-                  "type": "any",
+                  "name": "values",
+                  "type": "any[]",
                   "optional": false,
                   "description": ""
                 }
@@ -7008,12 +7445,12 @@
             {
               "name": "loadValue",
               "group": "",
-              "signature": "loadValue(item: any)",
+              "signature": "loadValue(item?: any)",
               "params": [
                 {
                   "name": "item",
                   "type": "any",
-                  "optional": false,
+                  "optional": true,
                   "description": ""
                 }
               ],
@@ -7039,17 +7476,11 @@
             {
               "name": "applyValue",
               "group": "",
-              "signature": "applyValue(item: any, state: any)",
+              "signature": "applyValue(values: any[])",
               "params": [
                 {
-                  "name": "item",
-                  "type": "any",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "state",
-                  "type": "any",
+                  "name": "values",
+                  "type": "any[]",
                   "optional": false,
                   "description": ""
                 }
@@ -7145,12 +7576,12 @@
             {
               "name": "loadValue",
               "group": "",
-              "signature": "loadValue(item: any)",
+              "signature": "loadValue(item?: any)",
               "params": [
                 {
                   "name": "item",
                   "type": "any",
-                  "optional": false,
+                  "optional": true,
                   "description": ""
                 }
               ],
@@ -7168,17 +7599,11 @@
             {
               "name": "applyValue",
               "group": "",
-              "signature": "applyValue(item: any, state: any)",
+              "signature": "applyValue(values: any[])",
               "params": [
                 {
-                  "name": "item",
-                  "type": "any",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "state",
-                  "type": "any",
+                  "name": "values",
+                  "type": "any[]",
                   "optional": false,
                   "description": ""
                 }
@@ -7306,12 +7731,12 @@
             {
               "name": "loadValue",
               "group": "",
-              "signature": "loadValue(item: any)",
+              "signature": "loadValue(item?: any)",
               "params": [
                 {
                   "name": "item",
                   "type": "any",
-                  "optional": false,
+                  "optional": true,
                   "description": ""
                 }
               ],
@@ -7329,17 +7754,11 @@
             {
               "name": "applyValue",
               "group": "",
-              "signature": "applyValue(item: any, state: any)",
+              "signature": "applyValue(values: any[])",
               "params": [
                 {
-                  "name": "item",
-                  "type": "any",
-                  "optional": false,
-                  "description": ""
-                },
-                {
-                  "name": "state",
-                  "type": "any",
+                  "name": "values",
+                  "type": "any[]",
                   "optional": false,
                   "description": ""
                 }
@@ -7502,11 +7921,11 @@
                   "name": "fn",
                   "type": "Handler<ArgType>",
                   "optional": true,
-                  "description": "- Event handler to be removed."
+                  "description": "- Event handler to be removed, omit it to remove every handler."
                 }
               ],
               "returns": "",
-              "description": "Removes an event handler added with <code>subscribe(fn)</code>."
+              "description": "Removes an event handler added with <code>subscribe(fn)</code>.\nWhen called without any argument, every handler is removed (e.g. when the object raising the event is destroyed).\nOnly remove every handler of an event owned by the caller, use a <code>SlickEventHandler</code> for the events of other objects."
             },
             {
               "name": "notify",
@@ -7533,7 +7952,7 @@
                 }
               ],
               "returns": "",
-              "description": "Fires an event notifying all subscribers."
+              "description": "Fires an event notifying all subscribers.\nHandlers unsubscribed while notifying are not called, handlers subscribed while notifying are only called on the next notify."
             },
             {
               "name": "setPubSubService",
@@ -7957,6 +8376,78 @@
           "name": "Utils",
           "description": "",
           "methods": [
+            {
+              "name": "createKeyboardCellMenuEvent",
+              "group": "",
+              "signature": "createKeyboardCellMenuEvent(grid: SlickGrid, event: SlickEventData, row: number, cell: number, allowEnter?): MouseEvent | undefined",
+              "params": [
+                {
+                  "name": "grid",
+                  "type": "SlickGrid",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "event",
+                  "type": "SlickEventData",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "cell",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "allowEnter",
+                  "type": "",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "MouseEvent | undefined",
+              "description": "Give a keyboard-opened menu the same cell anchor as a pointer-opened menu."
+            },
+            {
+              "name": "focusCellMenu",
+              "group": "",
+              "signature": "focusCellMenu(menu: HTMLElement, origin: { grid: SlickGrid; row: number; cell: number }, close: (event: SlickEventData) => void, parentItem?: HTMLElement): void",
+              "params": [
+                {
+                  "name": "menu",
+                  "type": "HTMLElement",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "origin",
+                  "type": "{ grid: SlickGrid; row: number; cell: number }",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "close",
+                  "type": "(event: SlickEventData) => void",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "parentItem",
+                  "type": "HTMLElement",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "void",
+              "description": "Enable keyboard interaction on a menu opened from a grid cell or another menu."
+            },
             {
               "name": "isFunction",
               "group": "",
@@ -8934,6 +9425,1369 @@
             }
           ],
           "events": []
+        },
+        {
+          "name": "SlickBaseDataProvider",
+          "description": "Base class of the built-in providers, and the way to bind any other source to a grid: column-index and\ncolumn-object addressing, row comparison and search, and row keys. A subclass sets `dataProviderType` and\nimplements `rowCount()` and `rowData(row)`; it overrides `rowMetadata()` for item metadata, `getValueByColName()`\nto read a cell without building a row (a column-oriented store), and the add/remove methods if its rows can change.",
+          "methods": [
+            {
+              "name": "rowCount",
+              "group": "",
+              "signature": "rowCount(): number",
+              "params": [],
+              "returns": "number",
+              "description": ""
+            },
+            {
+              "name": "rowData",
+              "group": "",
+              "signature": "rowData(row: number): T",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "T",
+              "description": ""
+            },
+            {
+              "name": "rowMetadata",
+              "group": "",
+              "signature": "rowMetadata(_row: number): ItemMetadata | null",
+              "params": [
+                {
+                  "name": "_row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "ItemMetadata | null",
+              "description": "Item metadata of a row (row css classes, colspans, column overrides); none by default."
+            },
+            {
+              "name": "getValueByColName",
+              "group": "",
+              "signature": "getValueByColName(row: number, colName: string): any",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colName",
+                  "type": "string",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "any",
+              "description": "A row's value for a field. Reads `rowData(row)[colName]` by default: override it to read one cell without building a row."
+            },
+            {
+              "name": "setValueByColName",
+              "group": "",
+              "signature": "setValueByColName(row: number, colName: string, value: any)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colName",
+                  "type": "string",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "value",
+                  "type": "any",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": "Writes a row's value for a field. Writes to `rowData(row)` by default, so the row object must be the stored one."
+            },
+            {
+              "name": "setRowProps",
+              "group": "",
+              "signature": "setRowProps(_row: number, _value: any)",
+              "params": [
+                {
+                  "name": "_row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "_value",
+                  "type": "any",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowAdd",
+              "group": "",
+              "signature": "rowAdd(_row: T, _atIndex?: number, _expandRowLists?: boolean): number",
+              "params": [
+                {
+                  "name": "_row",
+                  "type": "T",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "_atIndex",
+                  "type": "number",
+                  "optional": true,
+                  "description": ""
+                },
+                {
+                  "name": "_expandRowLists",
+                  "type": "boolean",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "number",
+              "description": ""
+            },
+            {
+              "name": "rowsAdd",
+              "group": "",
+              "signature": "rowsAdd(_rows: T[], _atIndex?: number, _expandRowLists?: boolean): number",
+              "params": [
+                {
+                  "name": "_rows",
+                  "type": "T[]",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "_atIndex",
+                  "type": "number",
+                  "optional": true,
+                  "description": ""
+                },
+                {
+                  "name": "_expandRowLists",
+                  "type": "boolean",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "number",
+              "description": ""
+            },
+            {
+              "name": "rowsRemove",
+              "group": "",
+              "signature": "rowsRemove(_atIndex: number, _count: number)",
+              "params": [
+                {
+                  "name": "_atIndex",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "_count",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "setSourceObject",
+              "group": "",
+              "signature": "setSourceObject(dataObject: any)",
+              "params": [
+                {
+                  "name": "dataObject",
+                  "type": "any",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": "Replaces the source object; the new source must be of the same type."
+            },
+            {
+              "name": "getSourceObject",
+              "group": "",
+              "signature": "getSourceObject()",
+              "params": [],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowCountUnfiltered",
+              "group": "",
+              "signature": "rowCountUnfiltered()",
+              "params": [],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowIsLoaded",
+              "group": "",
+              "signature": "rowIsLoaded(row: number)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": "Whether a row's values can be read; true for every row in range by default. A provider that loads rows lazily overrides it."
+            },
+            {
+              "name": "rowDataAsDict",
+              "group": "",
+              "signature": "rowDataAsDict(row: number)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowDataAsArray",
+              "group": "",
+              "signature": "rowDataAsArray(row: number, colNames?: string[])",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colNames",
+                  "type": "string[]",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "getRowProps",
+              "group": "",
+              "signature": "getRowProps(row: number)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "getValue",
+              "group": "",
+              "signature": "getValue(row: number, colIndexOrName: number | string)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colIndexOrName",
+                  "type": "number | string",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "setValue",
+              "group": "",
+              "signature": "setValue(row: number, colIndexOrName: number | string, value: any)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colIndexOrName",
+                  "type": "number | string",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "value",
+                  "type": "any",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "getValueByColIndex",
+              "group": "",
+              "signature": "getValueByColIndex(row: number, colIndex: number)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colIndex",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "setValueByColIndex",
+              "group": "",
+              "signature": "setValueByColIndex(row: number, colIndex: number, value: any)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colIndex",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "value",
+                  "type": "any",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "getValueByColObject",
+              "group": "",
+              "signature": "getValueByColObject(row: number, column: Column)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "column",
+                  "type": "Column",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "setValueByColObject",
+              "group": "",
+              "signature": "setValueByColObject(row: number, column: Column, value: any)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "column",
+                  "type": "Column",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "value",
+                  "type": "any",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "newRow",
+              "group": "",
+              "signature": "newRow()",
+              "params": [],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "cloneRow",
+              "group": "",
+              "signature": "cloneRow(row: number | T)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number | T",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowsDifferent",
+              "group": "",
+              "signature": "rowsDifferent(row1: number | T, row2: number | T, colNames?: string[])",
+              "params": [
+                {
+                  "name": "row1",
+                  "type": "number | T",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "row2",
+                  "type": "number | T",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colNames",
+                  "type": "string[]",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "findValue",
+              "group": "",
+              "signature": "findValue(value: any, colIndexOrName: number | string, startRow?: number, useNonStrictEquality?: boolean)",
+              "params": [
+                {
+                  "name": "value",
+                  "type": "any",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colIndexOrName",
+                  "type": "number | string",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "startRow",
+                  "type": "number",
+                  "optional": true,
+                  "description": ""
+                },
+                {
+                  "name": "useNonStrictEquality",
+                  "type": "boolean",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowKey",
+              "group": "",
+              "signature": "rowKey(row: number): RowKey",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "RowKey",
+              "description": ""
+            },
+            {
+              "name": "rowIndexFromKey",
+              "group": "",
+              "signature": "rowIndexFromKey(key: RowKey): number | undefined",
+              "params": [
+                {
+                  "name": "key",
+                  "type": "RowKey",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "number | undefined",
+              "description": ""
+            },
+            {
+              "name": "rowDataFromKey",
+              "group": "",
+              "signature": "rowDataFromKey(key: RowKey): T | undefined",
+              "params": [
+                {
+                  "name": "key",
+                  "type": "RowKey",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "T | undefined",
+              "description": ""
+            },
+            {
+              "name": "keyVersion",
+              "group": "",
+              "signature": "keyVersion()",
+              "params": [],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "mapRowsToKeys",
+              "group": "",
+              "signature": "mapRowsToKeys(rows: number[])",
+              "params": [
+                {
+                  "name": "rows",
+                  "type": "number[]",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "mapKeysToRows",
+              "group": "",
+              "signature": "mapKeysToRows(keys: RowKey[])",
+              "params": [
+                {
+                  "name": "keys",
+                  "type": "RowKey[]",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            }
+          ],
+          "events": []
+        },
+        {
+          "name": "SlickArrayDataProvider",
+          "description": "Provider over a plain array of items (key/value objects).",
+          "methods": [
+            {
+              "name": "rowIsLoaded",
+              "group": "",
+              "signature": "rowIsLoaded(row: number)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": "A row is loaded when it has an item (a remote model leaves the rows it has not fetched empty)."
+            },
+            {
+              "name": "rowCount",
+              "group": "",
+              "signature": "rowCount()",
+              "params": [],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowData",
+              "group": "",
+              "signature": "rowData(row: number): T",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "T",
+              "description": ""
+            },
+            {
+              "name": "rowMetadata",
+              "group": "",
+              "signature": "rowMetadata(row: number): ItemMetadata | null",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "ItemMetadata | null",
+              "description": ""
+            },
+            {
+              "name": "getValueByColName",
+              "group": "",
+              "signature": "getValueByColName(row: number, colName: string)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colName",
+                  "type": "string",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "setValueByColName",
+              "group": "",
+              "signature": "setValueByColName(row: number, colName: string, value: any)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colName",
+                  "type": "string",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "value",
+                  "type": "any",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "setRowProps",
+              "group": "",
+              "signature": "setRowProps(row: number, value: any)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "value",
+                  "type": "any",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowAdd",
+              "group": "",
+              "signature": "rowAdd(row: T, atIndex?: number)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "T",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "atIndex",
+                  "type": "number",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowsAdd",
+              "group": "",
+              "signature": "rowsAdd(rows: T[], atIndex?: number)",
+              "params": [
+                {
+                  "name": "rows",
+                  "type": "T[]",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "atIndex",
+                  "type": "number",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowsRemove",
+              "group": "",
+              "signature": "rowsRemove(atIndex: number, count: number)",
+              "params": [
+                {
+                  "name": "atIndex",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "count",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "keyVersion",
+              "group": "",
+              "signature": "keyVersion()",
+              "params": [],
+              "returns": "",
+              "description": "Index keys are view rows, so they shift whenever the array's length changes, even from outside the provider."
+            }
+          ],
+          "events": []
+        },
+        {
+          "name": "SlickDataViewDataProvider",
+          "description": "Provider over a Slick.DataView, or any DataView-like object with the same id API. Rows are view rows;\nadds and removes go to the underlying items through their ids, then the DataView refreshes.",
+          "methods": [
+            {
+              "name": "rowIsLoaded",
+              "group": "",
+              "signature": "rowIsLoaded(row: number)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": "A row is loaded when it has an item (a remote model leaves the rows it has not fetched empty)."
+            },
+            {
+              "name": "rowCount",
+              "group": "",
+              "signature": "rowCount()",
+              "params": [],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowCountUnfiltered",
+              "group": "",
+              "signature": "rowCountUnfiltered()",
+              "params": [],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowData",
+              "group": "",
+              "signature": "rowData(row: number): T",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "T",
+              "description": ""
+            },
+            {
+              "name": "rowMetadata",
+              "group": "",
+              "signature": "rowMetadata(row: number): ItemMetadata | null",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "ItemMetadata | null",
+              "description": ""
+            },
+            {
+              "name": "getValueByColName",
+              "group": "",
+              "signature": "getValueByColName(row: number, colName: string)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colName",
+                  "type": "string",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "setValueByColName",
+              "group": "",
+              "signature": "setValueByColName(row: number, colName: string, value: any)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colName",
+                  "type": "string",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "value",
+                  "type": "any",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": "Writes into the item, then tells the DataView it changed so the row re-renders (and re-filters)."
+            },
+            {
+              "name": "setRowProps",
+              "group": "",
+              "signature": "setRowProps(_row: number, value: any)",
+              "params": [
+                {
+                  "name": "_row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "value",
+                  "type": "any",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowAdd",
+              "group": "",
+              "signature": "rowAdd(row: T, atIndex?: number)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "T",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "atIndex",
+                  "type": "number",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowsAdd",
+              "group": "",
+              "signature": "rowsAdd(rows: T[], atIndex?: number)",
+              "params": [
+                {
+                  "name": "rows",
+                  "type": "T[]",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "atIndex",
+                  "type": "number",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowsRemove",
+              "group": "",
+              "signature": "rowsRemove(atIndex: number, count: number)",
+              "params": [
+                {
+                  "name": "atIndex",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "count",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowDataFromKey",
+              "group": "",
+              "signature": "rowDataFromKey(key: RowKey): T | undefined",
+              "params": [
+                {
+                  "name": "key",
+                  "type": "RowKey",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "T | undefined",
+              "description": ""
+            }
+          ],
+          "events": []
+        },
+        {
+          "name": "SlickDictDataProvider",
+          "description": "One-row provider over a plain dict: the composite editor's form values, an add-new row edit, and a handy test double.\nIts single row is row 0, or the `dictRow` option (so an editor keeps its own `rowIndex`).",
+          "methods": [
+            {
+              "name": "rowCount",
+              "group": "",
+              "signature": "rowCount()",
+              "params": [],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowIsLoaded",
+              "group": "",
+              "signature": "rowIsLoaded(row: number)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowData",
+              "group": "",
+              "signature": "rowData(row: number): T",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "T",
+              "description": ""
+            },
+            {
+              "name": "rowMetadata",
+              "group": "",
+              "signature": "rowMetadata(_row: number): ItemMetadata | null",
+              "params": [
+                {
+                  "name": "_row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "ItemMetadata | null",
+              "description": ""
+            },
+            {
+              "name": "getValueByColName",
+              "group": "",
+              "signature": "getValueByColName(row: number, colName: string)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colName",
+                  "type": "string",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "setValueByColName",
+              "group": "",
+              "signature": "setValueByColName(row: number, colName: string, value: any)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "colName",
+                  "type": "string",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "value",
+                  "type": "any",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "setRowProps",
+              "group": "",
+              "signature": "setRowProps(row: number, value: any)",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "value",
+                  "type": "any",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowAdd",
+              "group": "",
+              "signature": "rowAdd(_row: T, _atIndex?: number): number",
+              "params": [
+                {
+                  "name": "_row",
+                  "type": "T",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "_atIndex",
+                  "type": "number",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "number",
+              "description": ""
+            },
+            {
+              "name": "rowsAdd",
+              "group": "",
+              "signature": "rowsAdd(_rows: T[], _atIndex?: number): number",
+              "params": [
+                {
+                  "name": "_rows",
+                  "type": "T[]",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "_atIndex",
+                  "type": "number",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "number",
+              "description": ""
+            },
+            {
+              "name": "rowsRemove",
+              "group": "",
+              "signature": "rowsRemove(_atIndex: number, _count: number)",
+              "params": [
+                {
+                  "name": "_atIndex",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "_count",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "rowIndexFromKey",
+              "group": "",
+              "signature": "rowIndexFromKey(key: RowKey): number | undefined",
+              "params": [
+                {
+                  "name": "key",
+                  "type": "RowKey",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "number | undefined",
+              "description": ""
+            }
+          ],
+          "events": []
+        },
+        {
+          "name": "SlickRowIndexMapKeys",
+          "description": "Row keys for an index-keyed source whose view is a `rowIndexMap` (view row -> store index), as in FlexTable.\nA key is the store index, so it survives filter, sort, group and paging; the reverse map is built on first\nlookup and again whenever `getVersion()` changes, which the source bumps when its map changes.",
+          "methods": [
+            {
+              "name": "rowKey",
+              "group": "",
+              "signature": "rowKey(row: number): RowKey",
+              "params": [
+                {
+                  "name": "row",
+                  "type": "number",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "RowKey",
+              "description": ""
+            },
+            {
+              "name": "rowIndexFromKey",
+              "group": "",
+              "signature": "rowIndexFromKey(key: RowKey): number | undefined",
+              "params": [
+                {
+                  "name": "key",
+                  "type": "RowKey",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "number | undefined",
+              "description": ""
+            },
+            {
+              "name": "keyVersion",
+              "group": "",
+              "signature": "keyVersion()",
+              "params": [],
+              "returns": "",
+              "description": ""
+            },
+            {
+              "name": "remapAfterRemove",
+              "group": "",
+              "signature": "remapAfterRemove(keys: number[], removedKeys: number[])",
+              "params": [
+                {
+                  "name": "keys",
+                  "type": "number[]",
+                  "optional": false,
+                  "description": ""
+                },
+                {
+                  "name": "removedKeys",
+                  "type": "number[]",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": "Remaps keys held across a hard delete of `removedKeys` from the store: removed keys are dropped and every\nother key moves down past the removed keys below it."
+            }
+          ],
+          "events": []
+        },
+        {
+          "name": "SlickRowKeySelection",
+          "description": "Keeps a grid's row selection by row key (§3.7) across provider changes - the key-based equivalent of\n`DataView.syncGridSelection()`, for any provider, id-keyed or index-keyed (FlexTable). The grid selects view rows;\nthis tracks the selected keys and re-selects their current rows on `refresh()`.\n\n`refresh()` runs on the provider's or its source's `onRowsChanged` / `onRowCountChanged` events when they exist\n(DataView and the FlexTable adaptor have them); otherwise call it after changing the provider (sort, filter, paging).\nIndex keys that a hard delete renumbers (`keyVersion()` changes) must be remapped by the app, e.g. with\n`Slick.RowIndexMapKeys.remapAfterRemove()` and `setSelectedKeys()`.",
+          "methods": [
+            {
+              "name": "getSelectedKeys",
+              "group": "",
+              "signature": "getSelectedKeys(): RowKey[]",
+              "params": [],
+              "returns": "RowKey[]",
+              "description": "The selected row keys, including hidden ones when hidden selections are preserved."
+            },
+            {
+              "name": "setSelectedKeys",
+              "group": "",
+              "signature": "setSelectedKeys(keys: RowKey[])",
+              "params": [
+                {
+                  "name": "keys",
+                  "type": "RowKey[]",
+                  "optional": false,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": "Selects the rows of these keys (hidden ones are kept only when `preserveHidden` is on)."
+            },
+            {
+              "name": "refresh",
+              "group": "",
+              "signature": "refresh(notify?)",
+              "params": [
+                {
+                  "name": "notify",
+                  "type": "",
+                  "optional": true,
+                  "description": ""
+                }
+              ],
+              "returns": "",
+              "description": "Re-selects the current rows of the selected keys, after the provider changed."
+            },
+            {
+              "name": "destroy",
+              "group": "",
+              "signature": "destroy()",
+              "params": [],
+              "returns": "",
+              "description": ""
+            }
+          ],
+          "events": [
+            {
+              "name": "onSelectedRowKeysChanged",
+              "payload": "{ grid: SlickGrid; keys: RowKey[]; rows: number[]; }",
+              "args": {
+                "typeName": "{ grid: SlickGrid; keys: RowKey[]; rows: number[]; }",
+                "fields": [
+                  {
+                    "name": "grid",
+                    "type": "SlickGrid",
+                    "optional": false
+                  },
+                  {
+                    "name": "keys",
+                    "type": "RowKey[]",
+                    "optional": false
+                  },
+                  {
+                    "name": "rows",
+                    "type": "number[]",
+                    "optional": false
+                  }
+                ]
+              },
+              "description": "Fired when the selected keys change, from the user or a refresh; `rows` are their current view rows."
+            }
+          ]
         }
       ]
     },
@@ -11986,7 +13840,7 @@
         "classes": [
           {
             "name": "SlickRowDetailView",
-            "description": "A plugin to add row detail panel\nOriginal StackOverflow question & article making this possible (thanks to violet313)\nhttps://stackoverflow.com/questions/10535164/can-slickgrids-row-height-be-dynamically-altered#29399927\nhttp://violet313.org/slickgrids/#intro\n\nUSAGE:\nAdd the slick.rowDetailView.(js|css) files and register the plugin with the grid.\nExpanded detail panels are absolutely positioned in the grid canvas so cells and rows do not clip their content.\n\nAVAILABLE ROW DETAIL OPTIONS:\n   cssClass:               A CSS class to be added to the row detail\n   expandedClass:          Extra classes to be added to the expanded Toggle\n   expandableOverride:     callback method that user can override the default behavior of making every row an expandable row (the logic to show or not the expandable icon).\n   collapsedClass:         Extra classes to be added to the collapse Toggle\n   loadOnce:               Defaults to false, when set to True it will load the data once and then reuse it.\n   preTemplate:            Template that will be used before the async process (typically used to show a spinner/loading)\n   postTemplate:           Template that will be loaded once the async function finishes\n   process:                Async server function call\n   panelRows:              Row count to use for the template panel\n   singleRowExpand:        Defaults to false, limit expanded row to 1 at a time.\n   useRowClick:            Boolean flag, when True will open the row detail on a row click (from any column), default to False\n   keyPrefix:              Defaults to '_', prefix used for all the plugin metadata added to the item object (meta e.g.: padding, collapsed, parent)\n   collapseAllOnSort:      Defaults to true, which will collapse all row detail views when user calls a sort. Unless user implements a sort to deal with padding\n   saveDetailViewOnScroll: Defaults to true, which will save the row detail view in a cache when it detects that it will become out of the viewport buffer\n   useSimpleViewportCalc:  Defaults to false, which will use simplified calculation of out or back of viewport visibility\n\nAVAILABLE PUBLIC METHODS:\n   init:                 initiliaze the plugin\n   expandableOverride:   callback method that user can override the default behavior of making every row an expandable row (the logic to show or not the expandable icon).\n   destroy:              destroy the plugin and it's events\n   collapseAll:          collapse all opened row detail panel\n   collapseDetailView:   collapse a row by passing the item object (row detail)\n   expandDetailView:     expand a row by passing the item object (row detail)\n   getColumnDefinition:  get the column definitions\n   getExpandedRows:      get all the expanded rows\n   getFilterItem:        takes in the item we are filtering and if it is an expanded row returns it's parents row to filter on\n   getOptions:           get current plugin options\n   resizeDetailView:     resize a row detail view, it will auto-calculate the number of rows it needs\n   saveDetailView:       save a row detail view content by passing the row object\n   setOptions:           set or change some of the plugin options\n\nTHE PLUGIN EXPOSES THE FOLLOWING SLICK EVENTS:\n   onAsyncResponse:  This event must be used with the \"notify\" by the end user once the Asynchronous Server call returns the item detail\n     Event args:\n       item:         Item detail returned from the async server call\n       detailView:   An explicit view to use instead of template (Optional)\n\n   onAsyncEndUpdate: Fired when the async response finished\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n\n   onBeforeRowDetailToggle: Fired before the row detail gets toggled\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n\n   onAfterRowDetailToggle: Fired after the row detail gets toggled\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n       expandedRows: Array of the Expanded Rows\n\n   onRowOutOfViewportRange: Fired after a row becomes out of viewport range (user can't see the row anymore)\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n       rowId:        Id of the Row object (datacontext) in the Grid\n       rowIndex:     Index of the Row in the Grid\n       expandedRows: Array of the Expanded Rows\n       rowIdsOutOfViewport: Array of the Out of viewport Range Rows\n\n   onRowBackToViewportRange: Fired after a row is back to viewport range (user can visually see the row detail)\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n       rowId:        Id of the Row object (datacontext) in the Grid\n       rowIndex:     Index of the Row in the Grid\n       expandedRows: Array of the Expanded Rows\n       rowIdsOutOfViewport: Array of the Out of viewport Range Rows",
+            "description": "A plugin to add row detail panel\nOriginal StackOverflow question & article making this possible (thanks to violet313)\nhttps://stackoverflow.com/questions/10535164/can-slickgrids-row-height-be-dynamically-altered#29399927\nhttp://violet313.org/slickgrids/#intro\n\nUSAGE:\nAdd the slick.rowDetailView.(js|css) files and register the plugin with the grid.\nAn expanded row is a single grid row whose height grows by the detail panel height. The plugin turns on the grid's\n`enableVariableRowHeight` and wraps its `rowHeightProvider`; the panel is rendered inside the row element, below the cells.\nNo item is inserted in, nor any property written to, the data: the plugin works with any data provider.\n\nAVAILABLE ROW DETAIL OPTIONS:\n   cssClass:               A CSS class to be added to the row detail\n   expandedClass:          Extra classes to be added to the expanded Toggle\n   expandableOverride:     callback method that user can override the default behavior of making every row an expandable row (the logic to show or not the expandable icon).\n   collapsedClass:         Extra classes to be added to the collapse Toggle\n   loadOnce:               Defaults to false, when set to True it will load the data once and then reuse it.\n   preTemplate:            Template that will be used before the async process (typically used to show a spinner/loading)\n   postTemplate:           Template that will be loaded once the async function finishes\n   process:                Async server function call\n   panelRows:              Panel size in template lines (see `RowDetailViewOption.panelRows`)\n   panelHeight:            Exact panel height in pixels (overrides panelRows)\n   maxRows:                Caps the panel height at maxRows * rowHeight\n   singleRowExpand:        Defaults to false, limit expanded row to 1 at a time.\n   useRowClick:            Boolean flag, when True will open the row detail on a row click (from any column), default to False\n   collapseAllOnSort:      (deprecated) Defaults to false, collapses all row detail views when the grid sorts\n   saveDetailViewOnScroll: Defaults to true, which will save the row detail view in a cache when it leaves the rendered range\n\nAVAILABLE PUBLIC METHODS:\n   init:                 initiliaze the plugin\n   expandableOverride:   callback method that user can override the default behavior of making every row an expandable row (the logic to show or not the expandable icon).\n   destroy:              destroy the plugin and it's events\n   collapseAll:          collapse all opened row detail panel\n   collapseDetailView:   collapse a row by passing the item object (row detail)\n   expandDetailView:     expand a row by passing the item object (row detail)\n   getColumnDefinition:  get the column definitions\n   getExpandedRows:      get all the expanded rows\n   isExpanded:           whether a row (item or id) is expanded\n   getOptions:           get current plugin options\n   resizeDetailView:     resize a row detail view to fit its content\n   saveDetailView:       save a row detail view content by passing the row object\n   setOptions:           set or change some of the plugin options\n\nTHE PLUGIN EXPOSES THE FOLLOWING SLICK EVENTS:\n   onAsyncResponse:  This event must be used with the \"notify\" by the end user once the Asynchronous Server call returns the item detail\n     Event args:\n       item:         Item detail returned from the async server call\n       detailView:   An explicit view to use instead of template (Optional)\n\n   onAsyncEndUpdate: Fired when the async response finished\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n\n   onBeforeRowDetailToggle: Fired before the row detail gets toggled\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n       expanded:     Whether the row is about to be expanded\n\n   onAfterRowDetailToggle: Fired after the row detail gets toggled\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n       expanded:     Whether the row is now expanded\n       expandedRows: Array of the Expanded Rows\n\n   onRowOutOfViewportRange: Fired after an expanded row stops being rendered (user can't see the row anymore)\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n       rowId:        Id of the Row object (datacontext) in the Grid\n       rowIndex:     Index of the Row in the Grid\n       expandedRows: Array of the Expanded Rows\n       rowIdsOutOfViewport: Array of the Out of viewport Range Rows\n\n   onRowBackToViewportRange: Fired after an expanded row is rendered again, with its panel in the DOM\n     Event args:\n       grid:         Reference to the grid.\n       item:         Item data context\n       rowId:        Id of the Row object (datacontext) in the Grid\n       rowIndex:     Index of the Row in the Grid\n       expandedRows: Array of the Expanded Rows\n       rowIdsOutOfViewport: Array of the Out of viewport Range Rows",
             "methods": [
               {
                 "name": "init",
@@ -12051,13 +13905,13 @@
                     "name": "item",
                     "type": "any",
                     "optional": false,
-                    "description": ""
+                    "description": "- the row item"
                   },
                   {
                     "name": "isMultipleCollapsing",
                     "type": "",
                     "optional": true,
-                    "description": ""
+                    "description": "- when true, the caller refreshes the row heights once for all the collapsed rows"
                   }
                 ],
                 "returns": "",
@@ -12076,7 +13930,22 @@
                   }
                 ],
                 "returns": "",
-                "description": "Expand a detail row by providing the dataview item that is to be expanded"
+                "description": "Expand a detail row by providing the data item that is to be expanded"
+              },
+              {
+                "name": "isExpanded",
+                "group": "",
+                "signature": "isExpanded(itemOrId: any): boolean",
+                "params": [
+                  {
+                    "name": "itemOrId",
+                    "type": "any",
+                    "optional": false,
+                    "description": ""
+                  }
+                ],
+                "returns": "boolean",
+                "description": "Whether the row of an item (or a row id) is currently expanded"
               },
               {
                 "name": "saveDetailView",
@@ -12104,10 +13973,10 @@
               {
                 "name": "getExpandedRows",
                 "group": "",
-                "signature": "getExpandedRows()",
+                "signature": "getExpandedRows(): any[]",
                 "params": [],
-                "returns": "",
-                "description": "Return the currently expanded rows"
+                "returns": "any[]",
+                "description": "Return the items of the currently expanded rows, in expansion order"
               },
               {
                 "name": "resizeDetailView",
@@ -12122,7 +13991,7 @@
                   }
                 ],
                 "returns": "",
-                "description": "Resize the Row Detail View"
+                "description": "Resize the Row Detail View to the height of its content (capped by `maxRows`)"
               },
               {
                 "name": "getFilterItem",
@@ -12137,7 +14006,8 @@
                   }
                 ],
                 "returns": "",
-                "description": "Takes in the item we are filtering and if it is an expanded row returns it's parents row to filter on"
+                "description": "",
+                "deprecated": "The plugin no longer inserts padding rows in the data, so there is nothing to map: this returns the item unchanged.\nRemove the call from your filter."
               },
               {
                 "name": "expandableOverride",
@@ -12223,6 +14093,11 @@
                       "optional": false
                     },
                     {
+                      "name": "expanded",
+                      "type": "boolean",
+                      "optional": false
+                    },
+                    {
                       "name": "expandedRows",
                       "type": "Array<number | string>",
                       "optional": false
@@ -12245,6 +14120,11 @@
                     {
                       "name": "item",
                       "type": "any",
+                      "optional": false
+                    },
+                    {
+                      "name": "expanded",
+                      "type": "boolean",
                       "optional": false
                     },
                     {

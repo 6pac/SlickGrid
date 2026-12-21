@@ -265,7 +265,7 @@ export class SlickCrossGridRowMoveManager {
       selectable: false,
       resizable: false,
       width: this._options.width || 40,
-      formatter: this.moveIconFormatter.bind(this)
+      formatter: Object.assign(this.moveIconFormatter.bind(this), { usesDataProvider: false })
     };
   }
 

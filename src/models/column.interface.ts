@@ -5,7 +5,10 @@ import type {
   Editor,
   EditorConstructor,
   EditorValidator,
-  Formatter,
+  AnyFormatter,
+  DataProviderAsyncPostRender,
+  DataProviderFormatter,
+  FormatterFlags,
   FormatterResultWithHtml,
   FormatterResultWithText,
   GroupTotalsFormatter,
@@ -27,14 +30,17 @@ type Join<T extends (AllowedJoinTypes | unknown)[], D extends string> =
   T extends [infer F, ...infer R] ?
   F extends AllowedJoinTypes ? string extends F ? string : `${F}${D}${Join<Extract<R, AllowedJoinTypes[]>, D>}` : never : string;
 
-export type FormatterOverrideCallback = (row: number, cell: number, val: any, columnDef: Column, item: any, grid: SlickGrid) => string | FormatterResultWithHtml | FormatterResultWithText;
+export type FormatterOverrideCallback = ((row: number, cell: number, val: any, columnDef: Column, item: any, grid: SlickGrid) => string | FormatterResultWithHtml | FormatterResultWithText) & FormatterFlags;
 
 export interface Column<TData = any> {
   /** Defaults to false, should we always render the column? */
   alwaysRenderColumn?: boolean;
 
-  /** async background post-rendering formatter */
-  asyncPostRender?: (domCellNode: HTMLElement, row: number, dataContext: TData, columnDef: Column, process?: boolean) => void;
+  /**
+   * async background post-rendering formatter. Called like formatters: in the DataProvider convention
+   * `(node, row, grid, columnDef, process)` when flagged `usesDataProvider: true` (or by `defaultFormatterApi: 'dp'`).
+   */
+  asyncPostRender?: (((domCellNode: HTMLElement, row: number, dataContext: TData, columnDef: Column, process?: boolean) => void) & { usesDataProvider?: boolean; }) | DataProviderAsyncPostRender;
 
   /** async background post-render cleanup callback function */
   asyncPostRenderCleanup?: (node: HTMLElement, rowIdx: number, column: Column) => void;
@@ -115,10 +121,10 @@ export interface Column<TData = any> {
   focusable?: boolean;
 
   /** Formatter function is meant to format, or visually change, the data shown in the grid (UI) in a different way without affecting the source. */
-  formatter?: Formatter<TData>;
+  formatter?: AnyFormatter<TData>;
 
-  /** Formatter override function */
-  formatterOverride?: { ReturnsTextOnly: boolean; } | FormatterOverrideCallback;
+  /** Formatter override function, used by autosize; called in the same convention as `formatter`. */
+  formatterOverride?: { ReturnsTextOnly: boolean; } | FormatterOverrideCallback | DataProviderFormatter;
 
   /** Grouping option used by a Draggable Grouping Column */
   grouping?: Grouping;
@@ -197,4 +203,7 @@ export interface Column<TData = any> {
 
   /** column width request when resizing */
   widthRequest?: number;
+
+  /** Set by the grid from `dataProvider.colIndexFromName(field)` for providers that address columns by index. */
+  viewColIndex?: number;
 }

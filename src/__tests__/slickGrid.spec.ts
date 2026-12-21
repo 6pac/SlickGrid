@@ -1,5 +1,5 @@
 ﻿import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
-import type { Column, CustomDataView, EditCommand, Editor, FormatterResultWithHtml, FormatterResultWithText, GridOption, SelectionModel } from '../models';
+import type { Column, EditCommand, Editor, FormatterResultWithHtml, FormatterResultWithText, GridOption, SelectionModel } from '../models';
 import { SlickGrid } from '../slick.grid';
 import { SlickDataView } from '../slick.dataview';
 import { CheckboxEditor, LongTextEditor, TextEditor as InputEditor } from '../slick.editors';
@@ -752,8 +752,8 @@ describe('SlickGrid core file', () => {
     const metadata: any = {
       0: { columns: { 0: { colspan: 2, rowspan: 2 } } },
     };
-    const customDV = { getItemMetadata: (row: number) => metadata[row], getLength: () => 2, getItem: () => undefined } as unknown as CustomDataView;
-    grid = new SlickGrid<any, Column>('#myGrid', customDV, columns, { ...defaultOptions, editable: true, enableCellRowSpan: true, spreadHiddenColspan: true });
+    const rows = Object.assign([undefined, undefined] as any[], { getItemMetadata: (row: number) => metadata[row] });
+    grid = new SlickGrid<any, Column>('#myGrid', rows, columns, { ...defaultOptions, editable: true, enableCellRowSpan: true, spreadHiddenColspan: true });
     grid.setActiveCell(0, 0);
     grid.editActiveCell(InputEditor as any, true);
 
@@ -769,7 +769,7 @@ describe('SlickGrid core file', () => {
     expect(grid.canCellBeActive(0, 0)).toBe(true);
     expect(grid.canCellBeActive(1, 0)).toBe(false);
 
-    customDV.getLength = () => 0;
+    rows.length = 0;
     const resetActiveCellSpy = vi.spyOn(grid, 'resetActiveCell');
     grid.invalidateRow(0);
     grid.updateRowCount();
@@ -888,6 +888,14 @@ describe('SlickGrid core file', () => {
     grid = null as any;
 
     expect(() => new SlickGrid<any, Column>(null as any, dv, columns, defaultOptions)).toThrow('SlickGrid requires a valid container');
+  });
+
+  it('should throw when given an object with getLength() and getItem() as data', () => {
+    const columns = [{ id: 'firstName', field: 'firstName', name: 'First Name' }] as Column[];
+    const customView = { getLength: () => 1, getItem: () => ({ id: 0, firstName: 'John' }) };
+    grid = null as any;
+
+    expect(() => new SlickGrid<any, Column>('#myGrid', customView as any, columns, defaultOptions)).toThrow(/unsupported data source/);
   });
 
   describe('Row Selections', () => {
@@ -2190,9 +2198,9 @@ describe('SlickGrid core file', () => {
         { cssClasses: 'slick-group', isGroup: true, columns: { 0: { colspan: '*', formatter: () => 'Group A' } } },
         { cssClasses: 'slick-group-totals', isGroup: true },
       ];
-      const customDV = { getItemMetadata: (row: number) => metadata[row], getLength: () => items.length, getItem: (row: number) => items[row] };
+      const groupData = Object.assign([...items], { getItemMetadata: (row: number) => metadata[row] });
 
-      grid = new SlickGrid<any, Column>(container, customDV as any, columns, defaultOptions);
+      grid = new SlickGrid<any, Column>(container, groupData, columns, defaultOptions);
       grid.init();
       const assertCells = () => {
         const groupRowElm = container.querySelector('[data-row="0"]')!;
@@ -3514,7 +3522,7 @@ describe('SlickGrid core file', () => {
         grid.setActiveCell(1, 1);
         grid.editActiveCell(InputEditor as any, true);
         const editor = grid.getCellEditor();
-        vi.spyOn(grid, 'getDataLength').mockReturnValueOnce(0); // trick grid to think it's a new item
+        vi.spyOn(grid, 'getDataLength').mockReturnValueOnce(0).mockReturnValueOnce(0); // trick grid to think it's a new item (read before and after onAutoAddNewRow)
         const onAddNewRowSpy = vi.spyOn(grid.onAddNewRow, 'notify');
         vi.spyOn(editor!, 'serializeValue').mockReturnValue(newValue);
         vi.spyOn(editor!, 'isValueChanged').mockReturnValue(true);
@@ -3548,7 +3556,7 @@ describe('SlickGrid core file', () => {
         grid.setActiveCell(1, 1);
         grid.editActiveCell(InputEditor as any, true);
         const editor = grid.getCellEditor();
-        vi.spyOn(grid, 'getDataLength').mockReturnValueOnce(0); // trick grid to think it's a new item
+        vi.spyOn(grid, 'getDataLength').mockReturnValueOnce(0).mockReturnValueOnce(0); // trick grid to think it's a new item (read before and after onAutoAddNewRow)
         const onAddNewRowSpy = vi.spyOn(grid.onAddNewRow, 'notify');
         vi.spyOn(editor!, 'serializeValue').mockReturnValue(newValue);
         vi.spyOn(editor!, 'isValueChanged').mockReturnValue(true);
@@ -6175,12 +6183,8 @@ describe('SlickGrid core file', () => {
           0: { columns: { 0: { colspan: 2, rowspan: 2 } } },
           3: { columns: { 1: { colspan: 2, rowspan: 3 } } },
         };
-        const customDV = {
-          getItemMetadata: (row: number) => metadata[row],
-          getLength: () => data.length,
-          getItem: (index: number) => data[index],
-        } as CustomDataView;
-        grid = new SlickGrid<any, Column>('#myGrid', customDV, columns, { ...defaultOptions, editable: true, enableCellRowSpan: true });
+        const spanData = Object.assign([...data], { getItemMetadata: (row: number) => metadata[row] });
+        grid = new SlickGrid<any, Column>('#myGrid', spanData, columns, { ...defaultOptions, editable: true, enableCellRowSpan: true });
         grid.setActiveCell(0, 1);
         grid.navigateBottomEnd();
         grid.navigatePrev();
@@ -7298,7 +7302,7 @@ describe('SlickGrid core file', () => {
 
           grid.updateCell(0, 1);
 
-          expect(editorSpy).toHaveBeenCalledWith({ id: 0, name: 'Avery', age: 44 });
+          expect(editorSpy).toHaveBeenCalledWith(); // TextEditor uses the DataProvider convention
         });
 
         it('should call navigateDown() when calling save() on default editor', () => {
@@ -7403,7 +7407,7 @@ describe('SlickGrid core file', () => {
 
           grid.updateRow(0);
 
-          expect(editorSpy).toHaveBeenCalledWith({ id: 0, name: 'Avery', age: 44 });
+          expect(editorSpy).toHaveBeenCalledWith(); // TextEditor uses the DataProvider convention
         });
       });
     });

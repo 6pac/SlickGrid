@@ -2,7 +2,6 @@ import type {
   Aggregator,
   Column,
   CssStyleHash,
-  CustomDataView,
   DataViewHints,
   Grouping,
   GroupingFormatterItem,
@@ -56,13 +55,15 @@ export type GroupGetterFn = (val: any) => string | number;
   * Provides a filtered view of the underlying data.
   * Relies on the data item having an "id" property uniquely identifying it.
   */
-export class SlickDataView<TData extends SlickDataItem = any> implements CustomDataView {
+export class SlickDataView<TData extends SlickDataItem = any> {
   protected defaults: DataViewOption = {
     globalItemMetadataProvider: null,
     groupItemMetadataProvider: null,
   };
 
   // private
+  /** Lets `DataProviderFactory` recognise a DataView. */
+  readonly dataProviderType = 'Slick.DataView';
   protected idProperty = 'id';          // property holding a unique row id
   protected items: TData[] = [];            // data by index
   protected rows: TData[] = [];             // data by row
@@ -687,6 +688,72 @@ export class SlickDataView<TData extends SlickDataItem = any> implements CustomD
       }
     }
     return low;
+  }
+
+  // ---
+  // DataProvider extensions, ported from the cleo-lib fork. `i` is a view row unless the name ends in `Unfiltered`,
+  // in which case it is an index into the underlying items.
+
+  /** Read a field of the row at view row `i`. */
+  getValueByColName(i: number, colName: string) {
+    return this.rows[i]?.[colName as keyof TData];
+  }
+
+  /** Write a field of the row at view row `i`, then mark the item updated so the view refreshes. */
+  setValueByColName(i: number, colName: string, value: any) {
+    const item = this.rows[i];
+    const id = item[this.idProperty as keyof TData] as DataIdType;
+    item[colName as keyof TData] = value;
+    if (this.idxById.has(id)) {
+      this.updateItem(id, item);
+    } else {
+      this.refresh();
+    }
+  }
+
+  /** Whether view row `i` exists and holds an item. */
+  rowIsLoaded(i: number) {
+    return i >= 0 && i < this.rows.length && this.rows[i] !== undefined;
+  }
+
+  /** The item at view row `i`, as a key/value object. */
+  rowDataAsDict(i: number) {
+    return this.rows[i];
+  }
+
+  /** Number of underlying items, before filtering and paging. */
+  getLengthUnfiltered() {
+    return this.items.length;
+  }
+
+  /** Read a field of the underlying item at index `i`, before filtering and paging. */
+  getValueByColNameUnfiltered(i: number, colName: string) {
+    return this.items[i]?.[colName as keyof TData];
+  }
+
+  /** Write a field of the underlying item at index `i`, before filtering and paging; the view is not refreshed. */
+  setValueByColNameUnfiltered(i: number, colName: string, value: any) {
+    this.items[i][colName as keyof TData] = value;
+  }
+
+  /** The underlying item at index `i`, before filtering and paging. */
+  getRowUnfiltered(i: number) {
+    return this.items[i];
+  }
+
+  /** The underlying item at index `i` as a key/value object, before filtering and paging. */
+  rowDataAsDictUnfiltered(i: number) {
+    return this.items[i];
+  }
+
+  /** Replace an item; it is found by its id, so the index is only there for the old signature. */
+  setRowUnfiltered(_i: number, item: TData) {
+    this.updateItem(item[this.idProperty as keyof TData] as DataIdType, item);
+  }
+
+  /** Whether underlying index `i` exists and holds an item, before filtering and paging. */
+  rowIsLoadedUnfiltered(i: number) {
+    return i >= 0 && i < this.items.length && this.items[i] !== undefined;
   }
 
   /** Get item count, that is the full dataset lenght of the DataView */

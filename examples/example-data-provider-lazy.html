@@ -1,0 +1,156 @@
+<!DOCTYPE HTML>
+<html>
+<head>
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+  <link rel="shortcut icon" type="image/ico" href="favicon.ico" />
+  <title>SlickGrid example: Lazy-loading data provider</title>
+  <link rel="stylesheet" href="../dist/styles/css/slick-icons.css" type="text/css"/>
+  <link rel="stylesheet" href="../dist/styles/css/example-demo.css" type="text/css"/>
+  <link rel="stylesheet" href="../dist/styles/css/slick-alpine-theme.css" type="text/css"/>
+  <style>
+    .loading-cell { color: #aaa; font-style: italic; }
+    .cell-amount { justify-content: flex-end; }
+  </style>
+</head>
+<body>
+<h2 class="title">Example - Lazy-loading data provider</h2>
+<div style="position:relative">
+  <div style="width:600px;">
+    <div class="grid-header" style="width:100%">
+      <label>100,000 rows, fetched a page at a time</label>
+    </div>
+    <div id="myGrid" class="slick-container" style="width:100%;height:440px;"></div>
+  </div>
+
+  <div class="options-panel">
+    <h2>
+      <a href="./index.html" style="text-decoration: none; font-size: 22px">&#x2302;</a>
+      Demonstrates:
+    </h2>
+    <ul>
+      <li>A provider whose rows arrive later: <code>rowCount()</code> is known up front, while <code>rowIsLoaded(row)</code> stays false until the row's page is fetched.</li>
+      <li>A formatter flagged <code>callForUnloadedRows</code> is called for rows not loaded yet with <code>hasRow</code> false, so it can draw a placeholder. Other formatters are not called for them.</li>
+      <li>The viewport drives the fetch. A fetched page is drawn with <code>invalidateRows()</code> and <code>render()</code>.</li>
+    </ul>
+    <h2>Status</h2>
+    <div>Pages fetched: <span id="pages" data-test="pages">0</span></div>
+    <div>Rows loaded: <span id="loaded" data-test="loaded">0</span></div>
+    <h2>View Source:</h2>
+    <ul>
+      <li><a href="https://github.com/6pac/SlickGrid/blob/master/examples/example-data-provider-lazy.html" target="_sourcewindow"> View the source for this example on Github</a></li>
+    </ul>
+  </div>
+</div>
+
+<script src="../dist/browser/slick.core.js"></script>
+<script src="../dist/browser/slick.interactions.js"></script>
+<script src="../dist/browser/slick.grid.js"></script>
+<script src="../dist/browser/slick.formatters.js"></script>
+
+<script>
+  const ROW_COUNT = 100000;
+  const PAGE_SIZE = 100;
+  const FETCH_DELAY = 300;
+
+  /** Stands in for a server: returns one page of rows after a delay. */
+  function fetchPage(page) {
+    return new Promise((resolve) => setTimeout(() => {
+      const rows = [];
+      for (let i = page * PAGE_SIZE; i < Math.min(ROW_COUNT, (page + 1) * PAGE_SIZE); i++) {
+        rows.push({ id: i, ref: `INV-${String(i).padStart(6, '0')}`, customer: `Customer ${(i * 37) % 997}`, amount: ((i * 7919) % 100000) / 100 });
+      }
+      resolve(rows);
+    }, FETCH_DELAY));
+  }
+
+  /** A sparse, read-only provider: rows exist only once their page has arrived. */
+  class LazyProvider {
+    constructor(rowCount) {
+      this.dataProviderType = 'Example.Lazy';
+      this.rowKeyType = 'index';
+      this.count = rowCount;
+      this.rows = new Map();      // row -> item
+      this.pages = new Map();     // page -> 'pending' | 'loaded'
+      this.onPageLoaded = new Slick.Event();
+    }
+    getSourceObject() { return this.rows; }
+    setSourceObject() { }
+    rowCount() { return this.count; }
+    rowIsLoaded(row) { return this.rows.has(row); }
+    rowMetadata() { return null; }
+    rowData(row) { return this.rows.get(row); }
+    rowDataAsDict(row) { return this.rows.get(row); }
+    getRowProps() { return undefined; }
+    setRowProps() { }
+    getValueByColName(row, name) { return this.rows.get(row)?.[name]; }
+    setValueByColName(row, name, value) { const item = this.rows.get(row); if (item) { item[name] = value; } }
+    getValueByColObject(row, column) { return this.getValueByColName(row, column.field); }
+    setValueByColObject(row, column, value) { this.setValueByColName(row, column.field, value); }
+    getValue(row, name) { return this.getValueByColName(row, name); }
+    setValue(row, name, value) { this.setValueByColName(row, name, value); }
+    getValueByColIndex() { return undefined; }
+    setValueByColIndex() { }
+    newRow() { return {}; }
+    rowAdd() { return -1; }
+    rowsAdd() { return -1; }
+    rowsRemove() { }
+    cloneRow(row) { return { ...(typeof row === 'number' ? this.rows.get(row) : row) }; }
+    rowsDifferent() { return false; }
+    findValue() { return -1; }
+    rowKey(row) { return row; }
+    rowIndexFromKey(key) { return key >= 0 && key < this.count ? key : undefined; }
+
+    /** Requests every page that overlaps rows `from`..`to` and is not loaded or pending. */
+    ensureRows(from, to) {
+      for (let page = Math.floor(from / PAGE_SIZE); page <= Math.floor(to / PAGE_SIZE); page++) {
+        if (!this.pages.has(page)) {
+          this.pages.set(page, 'pending');
+          fetchPage(page).then((items) => {
+            items.forEach((item) => this.rows.set(item.id, item));
+            this.pages.set(page, 'loaded');
+            this.onPageLoaded.notify({ from: page * PAGE_SIZE, to: page * PAGE_SIZE + items.length - 1 });
+          });
+        }
+      }
+    }
+  }
+
+  // called for every row; draws a placeholder until the row is loaded
+  const refFormatter = Slick.markDPFormatter((row, cell, value, columnDef, grid, dataProvider, hasRow) =>
+    hasRow ? value : '<span class="loading-cell">loading&hellip;</span>');
+  refFormatter.callForUnloadedRows = true;
+
+  const amountFormatter = Slick.markDPFormatter((row, cell, value) => Number(value).toFixed(2));
+
+  // the row number is known before the row arrives, so it is drawn for unloaded rows too
+  const rowNumberFormatter = Slick.markDPFormatter((row) => String(row + 1));
+  rowNumberFormatter.callForUnloadedRows = true;
+
+  var provider = new LazyProvider(ROW_COUNT);
+  const columns = [
+    { id: 'row', name: '#', field: 'row', width: 70, formatter: rowNumberFormatter },
+    { id: 'ref', name: 'Invoice', field: 'ref', width: 150, formatter: refFormatter },
+    { id: 'customer', name: 'Customer', field: 'customer', width: 200 },
+    { id: 'amount', name: 'Amount', field: 'amount', width: 120, cssClass: 'cell-amount', formatter: amountFormatter },
+  ];
+
+  var grid = new Slick.Grid('#myGrid', provider, columns, { dataProvider: provider, enableCellNavigation: true });
+
+  provider.onPageLoaded.subscribe((e, { from, to }) => {
+    const rows = [];
+    for (let row = from; row <= to; row++) { rows.push(row); }
+    grid.invalidateRows(rows);
+    grid.render();
+    document.querySelector('#pages').textContent = [...provider.pages.values()].filter(s => s === 'loaded').length;
+    document.querySelector('#loaded').textContent = provider.rows.size.toLocaleString();
+  });
+
+  function loadViewport() {
+    const vp = grid.getViewport();
+    provider.ensureRows(vp.top, vp.bottom);
+  }
+  grid.onViewportChanged.subscribe(loadViewport);
+  loadViewport();
+</script>
+</body>
+</html>

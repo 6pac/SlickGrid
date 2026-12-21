@@ -16,6 +16,7 @@ export type * from './core.interface.js';
 export type * from './cssDeclaration.interface.js';
 export type * from './docking.interface.js';
 export type * from './customTooltipOption.interface.js';
+export type * from './dataProvider.interface.js';
 export type * from './dataViewEvents.interface.js';
 export type * from './dataViewHints.interface.js';
 export type * from './domEvent.interface.js';

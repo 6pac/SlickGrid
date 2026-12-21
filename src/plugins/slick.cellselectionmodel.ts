@@ -1,6 +1,6 @@
 import { SlickEvent as SlickEvent_, SlickEventData as SlickEventData_, SlickEventHandler as SlickEventHandler_, SlickRange as SlickRange_, Utils as Utils_ } from '../slick.core.js';
 import { SlickCellRangeSelector as SlickCellRangeSelector_ } from './slick.cellrangeselector.js';
-import type { CustomDataView, OnActiveCellChangedEventArgs, SelectionModel } from '../models/index.js';
+import type { OnActiveCellChangedEventArgs, SelectionModel } from '../models/index.js';
 import type { SlickDataView } from '../slick.dataview.js';
 import type { SlickGrid } from '../slick.grid.js';
 
@@ -26,7 +26,7 @@ export class SlickCellSelectionModel implements SelectionModel {
   // --
   // protected props
   protected _cachedPageRowCount = 0;
-  protected _dataView?: CustomDataView | SlickDataView;
+  protected _dataView?: SlickDataView;
   protected _eventHandler = new SlickEventHandler();
   protected _grid!: SlickGrid;
   protected _prevSelectedRow?: number;
@@ -53,7 +53,7 @@ export class SlickCellSelectionModel implements SelectionModel {
     this._options = Utils.extend(true, {}, this._defaults, this._options);
     this._grid = grid;
     if (grid.hasDataView()) {
-      this._dataView = grid.getData<CustomDataView | SlickDataView>();
+      this._dataView = grid.getData<SlickDataView>();
     }
     this._eventHandler
       .subscribe(this._grid.onActiveCellChanged, this.handleActiveCellChange.bind(this))

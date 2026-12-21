@@ -1,8 +1,20 @@
-import type { Column, CssStyleHash, ExcelCopyBufferOption, ExternalCopyClipCommand, SlickPlugin } from '../models/index.js';
+import type { Column, CssStyleHash, EditorArguments, ExcelCopyBufferOption, ExternalCopyClipCommand, SlickDataProvider, SlickPlugin } from '../models/index.js';
 import type { SlickGrid } from '../slick.grid.js';
-import { SlickEvent as SlickEvent_, type SlickEventData, SlickEventHandler as SlickEventHandler_, SlickRange as SlickRange_, Utils as Utils_ } from '../slick.core.js';
+import {
+  SlickArrayDataProvider as SlickArrayDataProvider_,
+  SlickDataViewDataProvider as SlickDataViewDataProvider_,
+  SlickDictDataProvider as SlickDictDataProvider_,
+  SlickEvent as SlickEvent_,
+  type SlickEventData,
+  SlickEventHandler as SlickEventHandler_,
+  SlickRange as SlickRange_,
+  Utils as Utils_,
+} from '../slick.core.js';
 
 // for (iife) load Slick methods from global Slick object, or use imports for (esm)
+const SlickArrayDataProvider = IIFE_ONLY ? Slick.ArrayDataProvider : SlickArrayDataProvider_;
+const SlickDataViewDataProvider = IIFE_ONLY ? Slick.DataViewDataProvider : SlickDataViewDataProvider_;
+const SlickDictDataProvider = IIFE_ONLY ? Slick.DictProvider : SlickDictDataProvider_;
 const SlickEvent = IIFE_ONLY ? Slick.Event : SlickEvent_;
 const SlickEventHandler = IIFE_ONLY ? Slick.EventHandler : SlickEventHandler_;
 const SlickRange = IIFE_ONLY ? Slick.Range : SlickRange_;
@@ -97,7 +109,46 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
     return Utils.getHtmlStringOutput(columnDef.name || '');
   }
 
-  protected getDataItemValueForColumn(item: any, columnDef: Column, event: SlickEventData): string {
+  /**
+   * Whether the grid's provider holds its rows as live items (array, DataView), so a value is read and written on the item
+   * as before; any other provider (e.g. FlexTable or a column store, whose rows may be copies) is read and written through.
+   */
+  protected hasLiveItems(provider: SlickDataProvider): boolean {
+    return provider instanceof SlickArrayDataProvider || provider instanceof SlickDataViewDataProvider;
+  }
+
+  /**
+   * Arguments for a throwaway editor that serializes or unserializes one cell. A DataProvider-convention editor reads and
+   * writes `args.dataProvider` at `args.rowIndex`: a `DictProvider` over the item when the rows are live items (or no row
+   * is known), otherwise the grid's provider at that row.
+   */
+  protected editorArgsFor(item: any, columnDef: Column, row: number | undefined, container: HTMLElement, event?: SlickEventData): EditorArguments {
+    const provider = this._grid.getDataProvider();
+    const dataProvider = row === undefined || this.hasLiveItems(provider)
+      ? new SlickDictDataProvider(item, undefined, { dictRow: row ?? 0 })
+      : provider;
+    return {
+      container,  // a dummy container
+      column: columnDef,
+      event,
+      position: { top: 0, left: 0 },  // a dummy position required by some editors
+      grid: this._grid,
+      item,
+      rowIndex: row ?? 0,
+      dataProvider,
+    } as unknown as EditorArguments;
+  }
+
+  /** A cell's raw value: the item's field for live items, otherwise read through the provider at `row`. */
+  protected readCellValue(item: any, columnDef: Column, row?: number): any {
+    const provider = this._grid.getDataProvider();
+    if (row !== undefined && !this.hasLiveItems(provider)) {
+      return provider.getValueByColObject(row, columnDef);
+    }
+    return item?.[columnDef.field || ''];
+  }
+
+  protected getDataItemValueForColumn(item: any, columnDef: Column, event: SlickEventData, row?: number): string {
     if (typeof this._options.dataItemColumnValueExtractor === 'function') {
       const val = this._options.dataItemColumnValueExtractor(item, columnDef) as string | null;
       if (val) {
@@ -110,25 +161,23 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
     // if a custom getter is not defined, we call serializeValue of the editor to serialize
     if (columnDef?.editor) {
       const tmpP = document.createElement('p');
-      const editor = new (columnDef.editor as any)({
-        container: tmpP,  // a dummy container
-        column: columnDef,
-        event,
-        position: { top: 0, left: 0 },  // a dummy position required by some editors
-        grid: this._grid,
-      });
-      editor.loadValue(item);
+      const editor = new (columnDef.editor as any)(this.editorArgsFor(item, columnDef, row, tmpP, event));
+      if (this._grid.editorUsesDataProvider(columnDef.editor, columnDef)) {
+        editor.loadValue();
+      } else {
+        editor.loadValue(item);
+      }
       retVal = editor.serializeValue();
       editor.destroy();
       tmpP.remove();
     } else {
-      retVal = item[columnDef.field || ''];
+      retVal = this.readCellValue(item, columnDef, row);
     }
 
     return retVal;
   }
 
-  protected setDataItemValueForColumn(item: any, columnDef: Column, value: string): null | string | void {
+  protected setDataItemValueForColumn(item: any, columnDef: Column, value: string, row?: number): null | string | void {
     if (columnDef.denyPaste) {
       return null;
     }
@@ -140,18 +189,23 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
     // if a custom setter is not defined, we call applyValue of the editor to unserialize
     if (columnDef.editor) {
       const tmpDiv = document.createElement('div');
-      const editor = new (columnDef.editor as any)({
-        container: tmpDiv, // a dummy container
-        column: columnDef,
-        position: { top: 0, left: 0 },  // a dummy position required by some editors
-        grid: this._grid
-      });
-      editor.loadValue(item);
-      editor.applyValue(item, value);
+      const editor = new (columnDef.editor as any)(this.editorArgsFor(item, columnDef, row, tmpDiv));
+      if (this._grid.editorUsesDataProvider(columnDef.editor, columnDef)) {
+        editor.loadValue();
+        editor.applyValue(value);
+      } else {
+        editor.loadValue(item);
+        editor.applyValue(item, value);
+      }
       editor.destroy();
       tmpDiv.remove();
     } else {
-      item[columnDef.field] = value;
+      const provider = this._grid.getDataProvider();
+      if (row !== undefined && !this.hasLiveItems(provider)) {
+        provider.setValueByColObject(row, columnDef, value);
+      } else {
+        item[columnDef.field] = value;
+      }
     }
   }
 
@@ -199,16 +253,28 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
       destH = selectedRange.toRow - selectedRange.fromRow + 1;
       destW = selectedRange.toCell - selectedRange.fromCell + 1;
     }
-    const availableRows = (grid.getData() as any[]).length - (activeRow || 0);
+    const provider = grid.getDataProvider();
+    const isArraySource = Array.isArray(grid.getData());
+    // rows are only added to a plain array or an external provider (a DataView needs ids)
+    const liveItems = this.hasLiveItems(provider);
+    const canAddRows = isArraySource || !liveItems;
+    const availableRows = grid.getDataLength() - (activeRow || 0);
     let addRows = 0;
 
     // ignore new rows if we don't have a "newRowCreator"
-    if (availableRows < destH && typeof this._options.newRowCreator === 'function') {
-      const d = grid.getData<any[]>();
-      for (addRows = 1; addRows <= destH - availableRows; addRows++) {
-        d.push({});
+    if (canAddRows && availableRows < destH && typeof this._options.newRowCreator === 'function') {
+      if (isArraySource) {
+        const d = grid.getData<any[]>();
+        for (addRows = 1; addRows <= destH - availableRows; addRows++) {
+          d.push({});
+        }
+        grid.setData(d);
+      } else {
+        for (addRows = 1; addRows <= destH - availableRows; addRows++) {
+          provider.rowAdd(provider.newRow());
+        }
+        grid.updateRowCount();
       }
-      grid.setData(d);
       grid.render();
     }
 
@@ -267,19 +333,20 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
             if (desty < clipCommand.maxDestY && destx < clipCommand.maxDestX) {
               const dt = grid.getDataItem(desty);
 
-              clipCommand.oldValues[y][x - xOffset] = dt[column['field']];
+              clipCommand.oldValues[y][x - xOffset] = this.readCellValue(dt, column, desty);
               if (oneCellToMultiple) {
-                clipCommand.setDataItemValueForColumn(dt, column, clippedRange[0][0]);
+                clipCommand.setDataItemValueForColumn(dt, column, clippedRange[0][0], desty);
               } else {
-                clipCommand.setDataItemValueForColumn(dt, column, clippedRange[y] ? clippedRange[y][x - xOffset] : '');
+                clipCommand.setDataItemValueForColumn(dt, column, clippedRange[y] ? clippedRange[y][x - xOffset] : '', desty);
               }
               grid.updateCell(desty, destx);
               grid.onCellChange.notify({
                 row: desty,
                 cell: destx,
-                item: dt,
+                item: liveItems ? dt : grid.getDataItem(desty),
                 grid,
-                column: {} as Column
+                column: {} as Column,
+                provider,
               });
             }
           }
@@ -311,14 +378,15 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
             if (desty < clipCommand.maxDestY && destx < clipCommand.maxDestX) {
               const dt = grid.getDataItem(desty);
               // Always restore from the stored old value for each cell, regardless of oneCellToMultiple
-              clipCommand.setDataItemValueForColumn(dt, column, clipCommand.oldValues[y][x - xOffset]);
+              clipCommand.setDataItemValueForColumn(dt, column, clipCommand.oldValues[y][x - xOffset], desty);
               grid.updateCell(desty, destx);
               grid.onCellChange.notify({
                 row: desty,
                 cell: destx,
-                item: dt,
+                item: liveItems ? dt : grid.getDataItem(desty),
                 grid,
-                column: {} as Column
+                column: {} as Column,
+                provider,
               });
             }
           }
@@ -333,11 +401,17 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
         }
 
         if (addRows > 1) {
-          const d = grid.getData<any[]>();
-          for (; addRows > 1; addRows--) {
-            d.splice(d.length - 1, 1);
+          if (isArraySource) {
+            const d = grid.getData<any[]>();
+            for (; addRows > 1; addRows--) {
+              d.splice(d.length - 1, 1);
+            }
+            grid.setData(d);
+          } else {
+            provider.rowsRemove(provider.rowCount() - (addRows - 1), addRows - 1);
+            addRows = 1;
+            grid.updateRowCount();
           }
-          grid.setData(d);
           grid.render();
         }
       }
@@ -410,7 +484,7 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
                     : column.name as string;
                   if (colName.length > 0 && !column.hidden) {
                     clipTextCells.push(
-                      ranges.some((range) => range.contains(i, j)) ? this.getDataItemValueForColumn(dt, column, e) : ''
+                      ranges.some((range) => range.contains(i, j)) ? this.getDataItemValueForColumn(dt, column, e, i) : ''
                     );
                   }
                 }

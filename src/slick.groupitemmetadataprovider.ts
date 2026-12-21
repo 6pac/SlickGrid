@@ -42,8 +42,8 @@ export class SlickGroupItemMetadataProvider implements SlickPlugin {
     toggleExpandedCssClass: 'expanded',
     toggleCollapsedCssClass: 'collapsed',
     enableExpandCollapse: true,
-    groupFormatter: this.defaultGroupCellFormatter.bind(this),
-    totalsFormatter: this.defaultTotalsCellFormatter.bind(this),
+    groupFormatter: Object.assign(this.defaultGroupCellFormatter.bind(this), { usesDataProvider: false }),
+    totalsFormatter: Object.assign(this.defaultTotalsCellFormatter.bind(this), { usesDataProvider: false }),
     includeHeaderTotals: false
   };
 

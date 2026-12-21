@@ -338,14 +338,14 @@ describe('SlickGrid lifecycle and API contracts', () => {
       { cssClasses: 'slick-group-totals', isGroup: true },
       { columns: { firstName: { formatter: () => 'Still hidden' } } },
     ];
-    const customDataView = { getItemMetadata: (row: number) => metadata[row], getLength: () => items.length, getItem: (row: number) => items[row] };
+    const groupData = Object.assign([...items], { getItemMetadata: (row: number) => metadata[row] });
     const renderPaths = [
       { name: 'initial render', rerender: false },
       { name: 'cell cleanup and render', rerender: true },
     ];
 
     const createGroupGrid = (rerender: boolean) => {
-      createGrid({}, groupColumns, customDataView);
+      createGrid({}, groupColumns, groupData);
       if (rerender) {
         // evict the rendered cells so the cleanup path has to recreate the title and the totals
         const range = grid!.getRenderedRange();

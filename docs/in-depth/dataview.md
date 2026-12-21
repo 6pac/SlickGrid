@@ -24,13 +24,7 @@ If you only show a static array and need none of the above, pass the array strai
 
 ### A DataView is a data provider
 
-The grid can read its data from any object with three methods:
-
-- `getLength()` — the number of rows to render.
-- `getItem(index)` — the row at an index.
-- `getItemMetadata(index)` — optional per-row metadata.
-
-`SlickDataView` implements this interface. You pass the DataView to the grid in place of the array:
+The grid binds to a plain array, a `SlickDataView`, or a [data provider](/in-depth/data-provider). It wraps a DataView in a built-in provider that reads rows through the DataView's `getLength()`, `getItem(index)` and `getItemMetadata(index)`. You pass the DataView to the grid in place of the array:
 
 ```ts
 import { SlickGrid, SlickDataView } from 'slickgrid';

@@ -9,7 +9,6 @@ import type {
   ColumnSort,
   CssStyleHash,
   CSSStyleDeclarationWritable,
-  CustomDataView,
   DOMEvent,
   DragPosition,
   DragRowMove,
@@ -17,6 +16,9 @@ import type {
   EditorArguments,
   EditorConstructor,
   EditController,
+  AnyFormatter,
+  DataProviderAsyncPostRender,
+  DataProviderFormatter,
   Formatter,
   FormatterResultObject,
   FormatterOverrideCallback,
@@ -31,6 +33,8 @@ import type {
   OnActivateChangedOptionsEventArgs,
   OnActiveCellChangedEventArgs,
   OnAddNewRowEventArgs,
+  OnAfterAutoAddNewRowEventArgs,
+  OnAutoAddNewRowEventArgs,
   OnAfterSetColumnsEventArgs,
   OnAutosizeColumnsEventArgs,
   OnColumnsEventArgs,
@@ -82,7 +86,10 @@ import type {
   DockingSide,
   PinnedColumns,
   PinnedRows,
+  RowKey,
   RowReference,
+  GridDataSource,
+  SlickDataProvider,
   StickyRows,
   RowDockingLayout,
   ResizableOption,
@@ -92,6 +99,7 @@ import {
   type BasePubSub,
   BindingEventService as BindingEventService_,
   ColAutosizeMode as ColAutosizeMode_,
+  DataProviderFactory as DataProviderFactory_,
   DockingController as DockingController_,
   GridAutosizeColsMode as GridAutosizeColsMode_,
   RowSelectionMode as RowSelectionMode_,
@@ -104,6 +112,10 @@ import {
   type SlickEditorLock,
   SlickEvent as SlickEvent_,
   SlickEventData as SlickEventData_,
+  SlickArrayDataProvider as SlickArrayDataProvider_,
+  SlickDataViewDataProvider as SlickDataViewDataProvider_,
+  SlickDictDataProvider as SlickDictDataProvider_,
+  markDPFormatter as markDPFormatter_,
   SlickRange as SlickRange_,
   SlickGroup as SlickGroup_,
   Utils as Utils_,
@@ -121,6 +133,13 @@ import {
 // for (iife) load Slick methods from global Slick object, or use imports for (esm)
 const BindingEventService = IIFE_ONLY ? Slick.BindingEventService : BindingEventService_;
 const ColAutosizeMode = IIFE_ONLY ? Slick.ColAutosizeMode : ColAutosizeMode_;
+const DataProviderFactory = IIFE_ONLY ? Slick.DataProviderFactory : DataProviderFactory_;
+const SlickArrayDataProvider = IIFE_ONLY ? Slick.ArrayDataProvider : SlickArrayDataProvider_;
+const SlickDataViewDataProvider = IIFE_ONLY ? Slick.DataViewDataProvider : SlickDataViewDataProvider_;
+const SlickDictDataProvider = IIFE_ONLY ? Slick.DictProvider : SlickDictDataProvider_;
+const markDPFormatter = IIFE_ONLY ? Slick.markDPFormatter : markDPFormatter_;
+
+const DEPRECATION_DOCS = 'docs/in-depth/data-provider.md#migrating-item-convention-code';
 const GridAutosizeColsMode = IIFE_ONLY ? Slick.GridAutosizeColsMode : GridAutosizeColsMode_;
 const RowSelectionMode = IIFE_ONLY ? Slick.RowSelectionMode : RowSelectionMode_;
 const ValueFilterMode = IIFE_ONLY ? Slick.ValueFilterMode : ValueFilterMode_;
@@ -228,6 +247,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   onActiveCellPositionChanged: SlickEvent_<{ grid: SlickGrid }>;
   onActivateChangedOptions: SlickEvent_<OnActivateChangedOptionsEventArgs>;
   onAddNewRow: SlickEvent_<OnAddNewRowEventArgs>;
+  onAutoAddNewRow: SlickEvent_<OnAutoAddNewRowEventArgs>;
+  onAfterAutoAddNewRow: SlickEvent_<OnAfterAutoAddNewRowEventArgs>;
   onAfterSetColumns: SlickEvent_<OnAfterSetColumnsEventArgs>;
   onAutosizeColumns: SlickEvent_<OnAutosizeColumnsEventArgs>;
   onBeforeCellEditorDestroy: SlickEvent_<OnBeforeCellEditorDestroyEventArgs>;
@@ -382,7 +403,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     numberedMultiColumnSort: false,
     tristateMultiColumnSort: false,
     sortColNumberInSeparateSpan: false,
-    defaultFormatter: this.defaultFormatter,
+    defaultFormatter: markDPFormatter(this.defaultFormatter),
+    defaultFormatterApi: 'item',
+    defaultEditorApi: 'item',
+    logDeprecatedMethods: false,
     forceSyncScrolling: false,
     addNewRowCssClass: 'new-row',
     preserveCopiedSelectionOnPaste: false,
@@ -520,6 +544,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected ariaColumnIndexes = new Map<number, number>();
   protected currentEditor: Editor | null = null;
   protected serializedEditorValue: any;
+  protected currentEditorArgs: EditorArguments | null = null;
+  protected currentEditorUsesDP = false;
   protected editController?: EditController;
   protected _prevDataLength = 0;
   protected _prevInvalidatedRowsCount = 0;
@@ -558,6 +584,15 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected rowDockingLayout: RowDockingLayout = EMPTY_ROW_DOCKING_LAYOUT;
   protected dockingByRow: Map<number, DockedRow> = new Map<number, DockedRow>();
   protected dockingRowIndexByReference: Map<number | string, number | undefined> = new Map();
+  /** The provider's `keyVersion()` when the docking row references were last resolved. */
+  protected dockingKeyVersion?: number;
+  protected dataProvider!: SlickDataProvider<TData>;
+  protected _data!: GridDataSource<TData>;
+  /** Set when the provider came from `options.dataProvider`; `setData()` then reuses it. */
+  protected hasExternalDataProvider = false;
+  /** True for providers other than the built-in ones, whose cells are read through the provider instead of `item[field]`. */
+  protected providerReadsValues = false;
+  protected deprecationsLogged = new Map<unknown, Set<string>>();
   /** Set when row references were invalidated; the next render re-resolves the row docking layout. */
   protected rowDockingStale = false;
   protected dockingChromeByColumn: Map<number, HTMLElement[]> = new Map<number, HTMLElement[]>();
@@ -655,7 +690,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    **/
   constructor(
     protected readonly container: HTMLElement | string,
-    protected data: CustomDataView<TData> | TData[],
+    data: GridDataSource<TData>,
     protected columns: C[],
     options: Partial<O>,
     protected readonly externalPubSub?: BasePubSub | undefined
@@ -666,10 +701,18 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       throw new Error(`SlickGrid requires a valid container, ${this.container} does not exist in the DOM.`);
     }
 
+    if (options?.dataProvider) {
+      this.hasExternalDataProvider = true;
+      this.useDataProvider(options.dataProvider);
+    }
+    this.data = data;
+
     this._pubSubService = externalPubSub;
     this.onActiveCellChanged = new SlickEvent<OnActiveCellChangedEventArgs>('onActiveCellChanged', externalPubSub);
     this.onActiveCellPositionChanged = new SlickEvent<{ grid: SlickGrid }>('onActiveCellPositionChanged', externalPubSub);
     this.onAddNewRow = new SlickEvent<OnAddNewRowEventArgs>('onAddNewRow', externalPubSub);
+    this.onAutoAddNewRow = new SlickEvent<OnAutoAddNewRowEventArgs>('onAutoAddNewRow', externalPubSub);
+    this.onAfterAutoAddNewRow = new SlickEvent<OnAfterAutoAddNewRowEventArgs>('onAfterAutoAddNewRow', externalPubSub);
     this.onAfterSetColumns = new SlickEvent<OnAfterSetColumnsEventArgs>('onAfterSetColumns', externalPubSub);
     this.onAutosizeColumns = new SlickEvent<OnAutosizeColumnsEventArgs>('onAutosizeColumns', externalPubSub);
     this.onBeforeCellEditorDestroy = new SlickEvent<OnBeforeCellEditorDestroyEventArgs>('onBeforeCellEditorDestroy', externalPubSub);
@@ -795,7 +838,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     this._container.setAttribute('role', 'grid');
     this.updateGridAriaLabel();
     this._container.setAttribute('aria-colcount', String(this.ariaColumnIndexes.size));
-    this._container.setAttribute('aria-rowcount', Array.isArray(this.data) ? this.data.length.toString() : '0');
+    this._container.setAttribute('aria-rowcount', String(this.getDataLength()));
 
     const containerStyles = getComputedStyle(this._container);
     if (!/relative|absolute|fixed/.test(containerStyles.position)) {
@@ -2797,9 +2840,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       let colDataTypeOf = autoSize.colDataTypeOf;
       let colDataItem: any;
       if (dl > 0 && !colDataTypeOf) {
-        const tempRow = this.getDataItem(0);
-        if (tempRow) {
-          colDataItem = tempRow[columnDef.field as keyof TData];
+        if (this.dataProvider.rowIsLoaded(0)) {
+          colDataItem = this.dataProvider.getValueByColName(0, columnDef.field as string);
 
           // check for dates in hiding
           if (isoDateRegExp.test(colDataItem)) { colDataItem = Date.parse(colDataItem); }
@@ -2917,6 +2959,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     rowInfo.endIndex = rowInfo.rowCount - 1;
     rowInfo.valueArr = null;
     rowInfo.getRowVal = (j: number) => this.getCellValue(j, columnDef.field as string);
+    rowInfo.provider = this.dataProvider;
 
     const rowSelectionMode = (isInit ? autoSize.rowSelectionModeOnInit : undefined) || autoSize.rowSelectionMode;
 
@@ -3047,10 +3090,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         row = (rowInfo.rowIndexArr ? rowInfo.rowIndexArr[i] : i);
         if (columnDef.formatterOverride) {
           // use formatterOverride as first preference
-          formatterResult = (columnDef.formatterOverride as FormatterOverrideCallback)(row, rowInfo.colIndex, val, columnDef, this.getDataItem(row), this as unknown as SlickGridModel);
+          formatterResult = this.callFormatter(columnDef.formatterOverride as FormatterOverrideCallback, row, rowInfo.colIndex, val, columnDef, this.getDataItem(row));
         } else if (columnDef.formatter) {
           // otherwise, use formatter
-          formatterResult = columnDef.formatter(row, rowInfo.colIndex, val, columnDef, this.getDataItem(row), this as unknown as SlickGridModel);
+          formatterResult = this.callFormatter(columnDef.formatter, row, rowInfo.colIndex, val, columnDef, this.getDataItem(row));
         } else {
           // otherwise, use plain text
           formatterResult = '' + val;
@@ -3074,10 +3117,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       row = (rowInfo.rowIndexArr ? rowInfo.rowIndexArr[i] : i);
       if (columnDef.formatterOverride) {
         // use formatterOverride as first preference
-        formatterResult = (columnDef.formatterOverride as FormatterOverrideCallback)(row, rowInfo.colIndex, val, columnDef, this.getDataItem(row), this as unknown as SlickGridModel);
+        formatterResult = this.callFormatter(columnDef.formatterOverride as FormatterOverrideCallback, row, rowInfo.colIndex, val, columnDef, this.getDataItem(row));
       } else if (columnDef.formatter) {
         // otherwise, use formatter
-        formatterResult = columnDef.formatter(row, rowInfo.colIndex, val, columnDef, this.getDataItem(row), this as unknown as SlickGridModel);
+        formatterResult = this.callFormatter(columnDef.formatter, row, rowInfo.colIndex, val, columnDef, this.getDataItem(row));
       } else {
         // otherwise, use plain text
         formatterResult = '' + val;
@@ -3534,6 +3577,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     this.getVisibleColumns().forEach((col, idx) => {
       this.visibleColumnsById[col.id] = idx;
     });
+    this.setDataProviderColIndexes();
     this.refreshDockingLayout();
   }
 
@@ -3626,11 +3670,15 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
   /**
    * Sets a new source for databinding and removes all rendered rows. Note that this doesn't render the new rows - you can follow it with a call to render() to do that.
-   * @param {CustomDataView|Array<*>} newData New databinding source using a regular JavaScript array.. or a custom object exposing getItem(index) and getLength() functions.
+   * @param {Array<*>|SlickDataView|SlickDataProvider} newData New databinding source: a plain array, a SlickDataView, or a data provider.
    * @param {Number} [scrollToTop] If true, the grid will reset the vertical scroll position to the top of the grid.
    */
-  setData(newData: CustomDataView<TData> | TData[], scrollToTop?: boolean): void {
+  setData(newData: GridDataSource<TData>, scrollToTop?: boolean): void {
     this.data = newData;
+    if (this.hasExternalDataProvider) {
+      this.dataProvider.setSourceObject(newData);
+    }
+    this.setDataProviderColIndexes();
     this.invalidateAllRows();
     this.updateRowCount();
     if (scrollToTop) {
@@ -3640,10 +3688,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
   /** Returns the size of the databinding source. */
   getDataLength(): number {
-    if ((this.data as CustomDataView<TData>).getLength) {
-      return (this.data as CustomDataView<TData>).getLength();
-    }
-    return (this.data as TData[])?.length || 0;
+    return this.dataProvider.rowCount() || 0;
   }
 
   /**
@@ -3660,35 +3705,71 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * @param {Number} index Item row index.
    */
   getDataItem(i: number): TData {
-    if ((this.data as CustomDataView).getItem) {
-      return (this.data as CustomDataView<TData>).getItem(i) as TData;
+    return this.dataProvider.rowData(i);
+  }
+
+  /** The databinding source. Assigning it re-wraps it in a built-in provider unless the provider came from `options.dataProvider`. */
+  protected get data(): GridDataSource<TData> {
+    return this._data;
+  }
+
+  protected set data(value: GridDataSource<TData>) {
+    this._data = value;
+    if (!this.hasExternalDataProvider) {
+      this.useDataProvider(this.createDataProvider(value));
     }
-    return (this.data as TData[])[i] as TData;
+  }
+
+  /** Whether row `row` is loaded: the provider's `rowIsLoaded()`, or a present item for the built-in providers. */
+  protected isRowLoaded(row: number): boolean {
+    return this.providerReadsValues ? this.dataProvider.rowIsLoaded(row) : !!this.getDataItem(row);
+  }
+
+  /** The provider the grid reads and writes rows through; there always is one. */
+  getDataProvider(): SlickDataProvider<TData> {
+    return this.dataProvider;
+  }
+
+  /** Wraps a data source in a built-in provider, translating column indexes through this grid's columns. */
+  protected createDataProvider(data: GridDataSource<TData>): SlickDataProvider<TData> {
+    return DataProviderFactory<TData>(data || [], (colIndex: number) => this.columns[colIndex]?.field as string | undefined);
+  }
+
+  protected useDataProvider(dataProvider: SlickDataProvider<TData>): void {
+    this.dataProvider = dataProvider;
+    this.providerReadsValues = !(dataProvider instanceof SlickArrayDataProvider || dataProvider instanceof SlickDataViewDataProvider || dataProvider instanceof SlickDictDataProvider);
+  }
+
+  /** For providers that address columns by index, resolves each column's `viewColIndex` from its field. */
+  protected setDataProviderColIndexes(): void {
+    const colIndexFromName = this.dataProvider.colIndexFromName;
+    if (typeof colIndexFromName !== 'function') {
+      return;
+    }
+    this.columns.forEach((column) => {
+      if (column?.field) {
+        column.viewColIndex = colIndexFromName.call(this.dataProvider, column.field as string);
+      }
+    });
+  }
+
+  /** A cell's value for its formatter: through the provider for external providers, otherwise from the item. */
+  protected getRenderValue(row: number, item: TData, columnDef: C): any {
+    if (this.providerReadsValues && !this._options.dataItemColumnValueExtractor) {
+      return this.dataProvider.getValueByColObject(row, columnDef);
+    }
+    return this.getDataItemValueForColumn(item, columnDef);
   }
 
   /**
-  * Returns the value of a single field for a given row index.
-  *
-  * When the databinding source is a `CustomDataView` that implements the optional
-  * `getCellValue(index, field)` accessor, that method is used directly. This allows
-  * column-oriented (or otherwise non row-materializing) data sources to return a
-  * single cell value without first having to build a full row object via `getItem()`,
-  * which can be expensive when called repeatedly (e.g. during column content auto-sizing).
-  *
-  * Falls back to `getDataItem(i)[field]` for plain arrays or data sources that don't
-  * implement `getCellValue`.
+  * Returns the value of a single field for a given row index, read through the data provider's
+  * `getValueByColName(row, field)`, so a column-oriented provider never builds a row object for it.
   *
   * @param {Number} i Item row index.
   * @param {String} field Column field name.
   */
   getCellValue(i: number, field: string): TData[keyof TData] {
-    if (!Array.isArray(this.data)) {
-      const dataView = this.data as CustomDataView<TData>;
-      if (dataView.getCellValue) {
-        return dataView.getCellValue(i, field) as TData[keyof TData];
-      }
-    }
-    return (this.getDataItem(i) as TData)?.[field as keyof TData] as TData[keyof TData];
+    return this.dataProvider.getValueByColName(i, field);
   }
 
   /** Are we using a DataView? */
@@ -3702,7 +3783,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * @returns {ItemMetadata | null}
    */
   getItemMetadaWhenExists(row: number): ItemMetadata | null {
-    return 'getItemMetadata' in this.data ? (this.data as CustomDataView<TData>).getItemMetadata(row) : null;
+    return this.dataProvider.rowMetadata(row);
   }
 
   /**
@@ -3713,8 +3794,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * @param {C} column - The column definition containing formatting options.
    * @returns {Formatter} - The resolved formatter function for the specified cell.
    */
-  protected getFormatter(row: number, column: C): Formatter {
-    const rowMetadata = (this.data as CustomDataView<TData>)?.getItemMetadata?.(row);
+  protected getFormatter(row: number, column: C): AnyFormatter {
+    const rowMetadata = this.getItemMetadaWhenExists(row);
 
     // look up by id, then index
     const columnOverrides = rowMetadata?.columns && (rowMetadata.columns[column.id] || rowMetadata.columns[this.getColumnIndex(column.id)]);
@@ -3723,7 +3804,166 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       rowMetadata?.formatter ||
       column.formatter ||
       this._options.formatterFactory?.getFormatter(column) ||
-      this._options.defaultFormatter) as Formatter;
+      this._options.defaultFormatter) as AnyFormatter;
+  }
+
+  /** Whether a row has data to format: `rowIsLoaded()` for external providers, otherwise whether its item exists. */
+  protected hasRowData(row: number, item: TData | undefined): boolean {
+    return this.providerReadsValues ? this.dataProvider.rowIsLoaded(row) : !!item;
+  }
+
+  /**
+   * Calls a formatter in its own convention: `(row, cell, value, columnDef, grid, dataProvider, hasRow)` when it is flagged
+   * `usesDataProvider: true` (or unflagged with `defaultFormatterApi: 'dp'`), otherwise `(row, cell, value, columnDef, dataContext, grid)`.
+   */
+  callFormatter(
+    formatter: AnyFormatter | FormatterOverrideCallback,
+    row: number,
+    cell: number,
+    value: any,
+    columnDef: C,
+    dataContext?: TData,
+    hasRow = true
+  ): ReturnType<Formatter> {
+    if (this.usesDataProviderConvention(formatter, columnDef, 'formatter')) {
+      return (formatter as DataProviderFormatter)(row, cell, value, columnDef, this as unknown as SlickGrid, this.dataProvider, hasRow);
+    }
+    return (formatter as Formatter)(row, cell, value, columnDef, dataContext as TData, this as unknown as SlickGrid);
+  }
+
+  /** Formats a rendered cell, or returns undefined when the row has no data and the formatter does not ask to be called for unloaded rows. */
+  protected formatCell(row: number, cell: number, columnDef: C, item: TData | undefined): ReturnType<Formatter> | undefined {
+    const hasRow = this.hasRowData(row, item);
+    if (!hasRow && !columnDef) {
+      return undefined;
+    }
+    const formatter = this.getFormatter(row, columnDef);
+    if (!hasRow && !formatter.callForUnloadedRows) {
+      return undefined;
+    }
+    const value = hasRow ? this.getRenderValue(row, item as TData, columnDef) : undefined;
+    return this.callFormatter(formatter, row, cell, value, columnDef, item, hasRow);
+  }
+
+  /** Whether a formatter or `asyncPostRender` callback is called in the DataProvider convention; logs an unflagged one when `logDeprecatedMethods` is on. */
+  protected usesDataProviderConvention(fn: { usesDataProvider?: boolean; name?: string; }, columnDef: C, kind: 'formatter' | 'asyncPostRender'): boolean {
+    const flag = fn.usesDataProvider;
+    if (typeof flag === 'boolean') {
+      return flag;
+    }
+    const usesDP = this._options.defaultFormatterApi === 'dp';
+    if (this._options.logDeprecatedMethods) {
+      this.logDeprecated(fn, String(columnDef?.id), () => this.conventionDeprecationMessage(fn, columnDef, kind, usesDP));
+    }
+    return usesDP;
+  }
+
+  protected conventionDeprecationMessage(fn: { name?: string; }, columnDef: C, kind: 'formatter' | 'asyncPostRender', usesDP: boolean): string {
+    const name = (fn.name || '').replace(/^bound /, '') || '<anonymous>';
+    const where = `column '${columnDef?.id}'${columnDef?.field ? ` (field '${columnDef.field}')` : ''}`;
+    const isFormatter = kind === 'formatter';
+    const dpSignature = isFormatter
+      ? '(row, cell, value, columnDef, grid, dataProvider, hasRow)'
+      : '(cellNode, row, grid, columnDef, process)';
+    const itemSignature = isFormatter
+      ? '(row, cell, value, columnDef, dataContext, grid)'
+      : '(cellNode, row, dataContext, columnDef, process)';
+    const flagFix = isFormatter ? `Slick.markDPFormatter(${name === '<anonymous>' ? 'fn' : name})` : `${name === '<anonymous>' ? 'fn' : name}.usesDataProvider = true`;
+    const lines = usesDP
+      ? [
+        `${kind} ${name} for ${where} has no usesDataProvider flag; it is called in the DataProvider convention ${dpSignature} only because the grid sets defaultFormatterApi: 'dp'.`,
+        `Fix: declare the convention on the function itself with ${flagFix}, so it no longer depends on the page-level default.`,
+      ]
+      : [
+        `${kind} ${name} for ${where} is called in the item convention ${itemSignature}.`,
+        `Latest contract: ${dpSignature}, with values read through dataProvider (e.g. dataProvider.getValueByColObject(row, columnDef), dataProvider.rowData(row)) instead of dataContext.`,
+        `Fix: rewrite it to the new signature and flag it with ${flagFix}.`,
+        isFormatter
+          ? 'Before: (row, cell, value, columnDef, dataContext, grid) => dataContext.name\n  After: Slick.markDPFormatter((row, cell, value, columnDef, grid, dataProvider, hasRow) => dataProvider.getValueByColName(row, \'name\'))'
+          : 'Before: (node, row, dataContext, columnDef, process) => { ... dataContext.name ... }\n  After: fn = (node, row, grid, columnDef, process) => { ... grid.getDataProvider().getValueByColName(row, \'name\') ... }; fn.usesDataProvider = true',
+        'If the function must stay in the item convention, set usesDataProvider = false on it to declare that and silence this message.',
+      ];
+    lines.push(`See ${DEPRECATION_DOCS}`);
+    return lines.join('\n  ');
+  }
+
+  /**
+   * Logs a deprecation once per `site` and `subKey` (e.g. a formatter function and a column id) with `console.warn`,
+   * only when the `logDeprecatedMethods` grid option is on. The message may be a function so it is only built when logged.
+   */
+  logDeprecated(site: unknown, subKey: string, message: string | (() => string)): void {
+    if (!this._options.logDeprecatedMethods) {
+      return;
+    }
+    let keys = this.deprecationsLogged.get(site);
+    if (!keys) {
+      keys = new Set<string>();
+      this.deprecationsLogged.set(site, keys);
+    }
+    if (keys.has(subKey)) {
+      return;
+    }
+    keys.add(subKey);
+    console.warn(`[SlickGrid deprecation] ${typeof message === 'function' ? message() : message}`);
+  }
+
+  /**
+   * Whether an editor is called in the DataProvider convention (`loadValue()` / `applyValue(state)`): its static
+   * `usesDataProvider` flag when it has one, otherwise the `defaultEditorApi` option; an unflagged editor is logged
+   * when `logDeprecatedMethods` is on. The composite editor calls it for each of its editors.
+   */
+  editorUsesDataProvider(editor: Editor | EditorConstructor | null | undefined, columnDef?: C): boolean {
+    const flag = (editor as EditorConstructor | undefined)?.usesDataProvider;
+    if (typeof flag === 'boolean') {
+      return flag;
+    }
+    const usesDP = this._options.defaultEditorApi === 'dp';
+    if (editor && this._options.logDeprecatedMethods) {
+      this.logDeprecated(editor, String(columnDef?.id), () => this.editorDeprecationMessage(editor, columnDef, usesDP));
+    }
+    return usesDP;
+  }
+
+  /** Loads the active editor's value in its convention: `loadValue()` for the DataProvider convention, otherwise `loadValue(item)`. */
+  protected loadEditorValue(item: TData | undefined): void {
+    if (this.currentEditorUsesDP) {
+      this.currentEditor!.loadValue();
+    } else {
+      this.currentEditor!.loadValue(item);
+    }
+  }
+
+  /** Applies an editor's serialized value in its convention: `applyValue(state)` for the DataProvider convention, otherwise `applyValue(item, state)`. */
+  protected applyEditorValue(editor: Editor, usesDP: boolean, item: TData | undefined, state: any): void {
+    if (usesDP) {
+      editor.applyValue(state);
+    } else {
+      editor.applyValue(item, state);
+    }
+  }
+
+  protected editorDeprecationMessage(editor: Editor | EditorConstructor, columnDef: C | undefined, usesDP: boolean): string {
+    const name = ((editor as { name?: string; }).name || '').replace(/^bound /, '') || '<anonymous>';
+    const ref = name === '<anonymous>' ? 'MyEditor' : name;
+    const where = `column '${columnDef?.id}'${columnDef?.field ? ` (field '${columnDef.field}')` : ''}`;
+    const dpContract = 'loadValue() / applyValue(state), reading and writing args.dataProvider at args.rowIndex';
+    const lines = usesDP
+      ? [
+        `editor ${name} for ${where} has no static usesDataProvider flag; it is called in the DataProvider convention ${dpContract} only because the grid sets defaultEditorApi: 'dp'.`,
+        `Fix: declare the convention on the editor itself with static usesDataProvider = true (or ${ref}.usesDataProvider = true), so it no longer depends on the page-level default.`,
+      ]
+      : [
+        `editor ${name} for ${where} is called in the item convention loadValue(item) / applyValue(item, state).`,
+        `Latest contract: ${dpContract}; loadValue() is also called for a row that is not loaded (such as the add-new row), where args.dataProvider.rowIsLoaded(args.rowIndex) is false.`,
+        `Fix: rewrite both methods to the new signatures and add static usesDataProvider = true (or ${ref}.usesDataProvider = true).`,
+        'Before: loadValue(item) { this.value = item[this.args.column.field]; }  applyValue(item, state) { item[this.args.column.field] = state; }\n'
+        + '  After: static usesDataProvider = true;\n'
+        + '    loadValue() { const dp = this.args.dataProvider; if (dp.rowIsLoaded(this.args.rowIndex)) { this.value = dp.getValueByColName(this.args.rowIndex, this.args.column.field); } }\n'
+        + '    applyValue(state) { this.args.dataProvider.setValueByColName(this.args.rowIndex, this.args.column.field, state); }',
+        'If the editor must stay in the item convention, set static usesDataProvider = false on it to declare that and silence this message.',
+      ];
+    lines.push(`See ${DEPRECATION_DOCS}`);
+    return lines.join('\n  ');
   }
 
   /**
@@ -3917,7 +4157,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected isCellPotentiallyEditable(row: number, cell: number): boolean {
     const dataLength = this.getDataLength();
     // is the data for this row actually loaded?
-    if (row < dataLength && !this.getDataItem(row)) {
+    if (row < dataLength && !this.isRowLoaded(row)) {
       return false;
     }
 
@@ -3928,6 +4168,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
     // does this cell have an editor?
     if (!this.columns[cell] || this.columns[cell].hidden || !this.getEditor(row, cell)) {
+      return false;
+    }
+
+    if (this._options.allowEditFn && !this._options.allowEditFn(row, cell, this as unknown as SlickGridModel, this.dataProvider)) {
       return false;
     }
 
@@ -3950,21 +4194,13 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       this.triggerEvent(this.onBeforeCellEditorDestroy, { editor: this.currentEditor });
       this.currentEditor.destroy();
       this.currentEditor = null;
+      this.currentEditorArgs = null;
 
       if (this.activeCellNode) {
         const d = this.getDataItem(this.activeRow);
         this.activeCellNode.classList.remove('editable', 'invalid');
-        if (d) {
-          const column = this.columns[this.activeCell];
-          const formatter = this.getFormatter(this.activeRow, column);
-          const formatterResult = formatter(
-            this.activeRow,
-            this.activeCell,
-            this.getDataItemValueForColumn(d, column),
-            column,
-            d,
-            this as unknown as SlickGrid
-          );
+        const formatterResult = this.formatCell(this.activeRow, this.activeCell, this.columns[this.activeCell], d);
+        if (formatterResult !== undefined) {
           this.applyFormatResultToCellNode(formatterResult, this.activeCellNode);
           this.invalidatePostProcessingResults(this.activeRow);
         }
@@ -4019,6 +4255,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         item,
         column: columnDef,
         target: 'grid',
+        provider: this.dataProvider,
       }).getReturnValue() === false
     ) {
       this.setFocus();
@@ -4050,15 +4287,19 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         column: columnDef,
         columnMetaData,
         item: item || {},
+        rowIndex: this.activeRow,
+        dataProvider: this.dataProvider,
         event: e as Event,
         commitChanges: this.commitEditAndSetFocus.bind(this),
         cancelChanges: this.cancelEditAndSetFocus.bind(this),
       };
+      this.currentEditorUsesDP = this.editorUsesDataProvider(useEditor, columnDef);
+      this.currentEditorArgs = editorArgs;
       this.currentEditor = new useEditor(editorArgs);
 
-      if (item && this.currentEditor) {
-        this.currentEditor.loadValue(item);
-        if (preClickModeOn && typeof this.currentEditor?.preClick === 'function') {
+      if (this.currentEditor && (item || this.currentEditorUsesDP)) {
+        this.loadEditorValue(item);
+        if (preClickModeOn && typeof this.currentEditor?.preClick === 'function' && this.hasRowData(this.activeRow, item)) {
           this.currentEditor.preClick();
         }
       }
@@ -4122,8 +4363,15 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
           const serializedValue = self.currentEditor.serializeValue();
           const prevSerializedValue = self.serializedEditorValue;
 
+          const isNewRow = self.activeRow >= self.getDataLength();
+          if (isNewRow) {
+            self.triggerEvent(self.onAutoAddNewRow, { column, provider: self.dataProvider });
+          }
+
           if (self.activeRow < self.getDataLength()) {
-            // editing existing item found
+            // editing existing item found (or the add-new row, once an onAutoAddNewRow handler added it)
+            const rowItem = isNewRow ? self.getDataItem(row) : item;
+            const usesDP = self.currentEditorUsesDP;
             const editCommand = {
               row,
               cell,
@@ -4131,30 +4379,38 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
               serializedValue,
               prevSerializedValue,
               execute: () => {
-                editor.applyValue(item, serializedValue);
+                self.applyEditorValue(editor, usesDP, rowItem, serializedValue);
                 self.updateRow(row);
-                self.triggerEvent(self.onCellChange, { command: 'execute', row, cell, item, column });
+                self.triggerEvent(self.onCellChange, { command: 'execute', row, cell, item: rowItem, column, serializedValue, prevSerializedValue, provider: self.dataProvider });
               },
               undo: () => {
-                editor.applyValue(item, prevSerializedValue);
+                self.applyEditorValue(editor, usesDP, rowItem, prevSerializedValue);
                 self.updateRow(row);
-                self.triggerEvent(self.onCellChange, { command: 'undo', row, cell, item, column });
+                self.triggerEvent(self.onCellChange, { command: 'undo', row, cell, item: rowItem, column, serializedValue: prevSerializedValue, prevSerializedValue: serializedValue, provider: self.dataProvider });
               },
             };
 
             if (self._options.editCommandHandler) {
               self.makeActiveCellNormal(true);
-              self._options.editCommandHandler(item, column, editCommand);
+              self._options.editCommandHandler(rowItem, column, editCommand);
             } else {
               editCommand.execute();
               self.makeActiveCellNormal(true);
             }
+
+            if (isNewRow) {
+              self.triggerEvent(self.onAfterAutoAddNewRow, { column, provider: self.dataProvider, item: self.getDataItem(row), row });
+            }
           } else {
             // editing new item to add to dataset
-            const newItem = {};
-            self.currentEditor.applyValue(newItem, self.currentEditor.serializeValue());
+            const newItem = self.dataProvider.newRow();
+            if (self.currentEditorUsesDP && self.currentEditorArgs) {
+              self.currentEditorArgs.dataProvider = new SlickDictDataProvider(newItem, undefined, { dictRow: row });
+            }
+            self.applyEditorValue(editor, self.currentEditorUsesDP, newItem, serializedValue);
             self.makeActiveCellNormal(true);
-            self.triggerEvent(self.onAddNewRow, { item: newItem, column });
+            self.triggerEvent(self.onAddNewRow, { item: newItem, column, provider: self.dataProvider });
+            self.triggerEvent(self.onAfterAutoAddNewRow, { column, provider: self.dataProvider, item: newItem });
           }
 
           // check whether the lock has been re-acquired by event handlers
@@ -5480,7 +5736,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    */
   protected appendRowHtml(divArray: HTMLElement[], row: number, range: CellViewportRange, dataLength: number): void {
     const d = this.getDataItem(row);
-    const dataLoading = row < dataLength && !d;
+    const dataLoading = row < dataLength && (this.providerReadsValues ? !this.dataProvider.rowIsLoaded(row) : !d);
 
     let rowCss =
       'slick-row' +
@@ -5710,10 +5966,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     }
 
     let formatterResult: FormatterResultWithHtml | FormatterResultWithText | HTMLElement | DocumentFragment | string = '';
-    if (item) {
-      const value = this.getDataItemValueForColumn(item, m);
-      formatterResult = this.getFormatter(row, m)(row, cell, value, m, item, this as unknown as SlickGrid) ?? '';
-    }
+    const cellFormatted = this.formatCell(row, cell, m, item);
+    formatterResult = cellFormatted ?? '';
     const addClasses = (formatterResult as FormatterResultObject)?.addClasses;
     const toolTipText = (formatterResult as FormatterResultObject)?.toolTip ? `${(formatterResult as FormatterResultObject).toolTip}` : '';
     const cellDiv = Utils.createDomElement('div', {
@@ -5755,12 +6009,14 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     }
 
     // if there is a corresponding row (if not, this is the Add New row or this data hasn't been loaded yet)
-    if (item) {
+    if (item || cellFormatted !== undefined) {
       const cellResult = isPrimitiveOrHTML(formatterResult)
         ? formatterResult
         : (formatterResult as FormatterResultWithHtml).html || (formatterResult as FormatterResultWithText).text;
       this.applyHtmlCode(cellDiv, cellResult as string | HTMLElement);
       this.updateGroupCellAria(cellDiv, cell, item);
+    }
+    if (item) {
 
       // add drag-to-replace handle
       const selectionType = this.getSelectionModel()?.getOptions()?.selectionType;
@@ -6018,7 +6274,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       const m = this.columns[cell];
       const d = this.getDataItem(row);
       if (this.currentEditor && this.activeRow === row && this.activeCell === cell) {
-        this.currentEditor.loadValue(d);
+        this.loadEditorValue(d);
       } else {
         // if the cell has other coordinates because of row/cell span, update that cell (which will invalidate this cellNode)
         // const spans = this.getSpans(row, cell);
@@ -6026,9 +6282,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         //   this.updateCell(spans[0], spans[1]);
         //   return;
         // }
-        const formatterResult = d
-          ? this.getFormatter(row, m)(row, cell, this.getDataItemValueForColumn(d, m), m, d, this as unknown as SlickGrid)
-          : '';
+        const formatterResult = this.formatCell(row, cell, m, d) ?? '';
         this.applyFormatResultToCellNode(formatterResult, cellNode);
         if (d instanceof SlickGroup) {
           const rowNode = cellNode.closest<HTMLElement>('.slick-row');
@@ -6067,16 +6321,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         const node = cacheEntry.cellNodesByColumnIdx[columnIdx];
 
         if (this.currentEditor && row === this.activeRow && columnIdx === this.activeCell) {
-          this.currentEditor.loadValue(d);
-        } else if (d) {
-          formatterResult = this.getFormatter(row, m)(
-            row,
-            columnIdx,
-            this.getDataItemValueForColumn(d, m),
-            m,
-            d,
-            this as unknown as SlickGrid
-          );
+          this.loadEditorValue(d);
+        } else if ((formatterResult = this.formatCell(row, columnIdx, m, d)) !== undefined) {
           this.applyFormatResultToCellNode(formatterResult, node as HTMLDivElement);
           this.updateGroupCellAria(node, columnIdx, d);
         } else {
@@ -7924,7 +8170,11 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
           if (m.asyncPostRender && processedStatus !== 'R') {
             const node = cacheEntry.cellNodesByColumnIdx[columnIdx];
             if (node) {
-              m.asyncPostRender(node, row, this.getDataItem(row), m, processedStatus === 'C');
+              if (this.usesDataProviderConvention(m.asyncPostRender, m, 'asyncPostRender')) {
+                (m.asyncPostRender as DataProviderAsyncPostRender)(node, row, this as unknown as SlickGrid, m, processedStatus === 'C');
+              } else {
+                (m.asyncPostRender as Exclude<C['asyncPostRender'], DataProviderAsyncPostRender | undefined>)(node, row, this.getDataItem(row), m, processedStatus === 'C');
+              }
             }
             this.postProcessedRows[row][columnIdx] = 'R';
           }
@@ -10441,7 +10691,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * rows it has not been told about.
    */
   protected rowMetadataIndexes(): number[] {
-    if (!('getItemMetadata' in this.data)) {
+    if (!(this.dataProvider.hasRowMetadata?.() ?? this.providerReadsValues)) {
       return [];
     }
     const length = this.getDataLength();
@@ -10751,48 +11001,43 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     return this.dockingRowRegionsActive && !!this._dockingHorizontalScroller;
   }
 
-  /** Returns the stable identity used to track a rendered data row. */
-  protected getRowIdentity(row: number): number | string {
-    const item = this.getDataItem(row);
-    const idProperty = this.getDataViewIdProperty();
-    if (item && typeof item === 'object') {
-      const id = (item as Record<string, unknown>)[idProperty];
-      if (typeof id === 'number' || typeof id === 'string') {
-        return id;
-      }
-    }
-    return row;
+  /** Returns the stable identity used to track a rendered data row: the provider's row key. */
+  protected getRowIdentity(row: number): RowKey {
+    return this.dataProvider.rowKey(row);
   }
 
   /** Resolves a row identity to its current data index for docking calculations. */
   protected resolveDockingRowIndex(reference: RowReference): number | undefined {
-    const isIdReference = typeof reference === 'object' && reference !== null;
-    const cacheKey = isIdReference ? `id:${reference.id}` : reference;
+    const isObjectReference = typeof reference === 'object' && reference !== null;
+    const isKeyReference = isObjectReference && 'key' in reference;
+    const cacheKey = isKeyReference ? `key:${reference.key}` : isObjectReference ? `id:${(reference as { id: RowKey }).id}` : reference;
     if (this.dockingRowIndexByReference.has(cacheKey)) {
       return this.dockingRowIndexByReference.get(cacheKey);
     }
-    if (!isIdReference && typeof reference === 'number') {
+    if (!isObjectReference && typeof reference === 'number') {
       if (Number.isInteger(reference) && reference >= 0 && reference < this.getDataLength()) {
         this.dockingRowIndexByReference.set(cacheKey, reference);
         return reference;
       }
       return undefined;
     }
-    const id = isIdReference ? reference.id : reference;
-    const getRowById = (this.data as CustomDataView<TData> & { getRowById?: (id: number | string) => number | undefined }).getRowById;
-    const dataViewRow = getRowById?.call(this.data, id);
-    if (dataViewRow !== undefined) {
-      this.dockingRowIndexByReference.set(cacheKey, dataViewRow);
-      return dataViewRow;
+    let row: number | undefined;
+    if (isKeyReference) {
+      row = this.dataProvider.rowIndexFromKey(reference.key);
+    } else {
+      const id = isObjectReference ? (reference as { id: RowKey }).id : reference as RowKey;
+      row = this.dataProvider.rowKeyType === 'id' ? this.dataProvider.rowIndexFromKey(id) : this.findRowIndexById(id);
     }
-    const idProperty = this.getDataViewIdProperty();
+    this.dockingRowIndexByReference.set(cacheKey, row);
+    return row;
+  }
+
+  /** Id lookup for an array whose provider is index-keyed (its first rows have no id). */
+  protected findRowIndexById(id: RowKey): number | undefined {
     if (Array.isArray(this.data)) {
-      const index = this.data.findIndex((item) => item && typeof item === 'object' && (item as Record<string, unknown>)[idProperty] === id);
-      const row = index >= 0 ? index : undefined;
-      this.dockingRowIndexByReference.set(cacheKey, row);
-      return row;
+      const index = this.data.findIndex((item) => item && typeof item === 'object' && (item as Record<string, unknown>).id === id);
+      return index >= 0 ? index : undefined;
     }
-    this.dockingRowIndexByReference.set(cacheKey, undefined);
     return undefined;
   }
 
@@ -10801,16 +11046,12 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     return (references || []).map((reference) => this.resolveDockingRowIndex(reference)).filter(isDefinedNumber);
   }
 
-  /** Returns the active DataView id property, falling back to `id`. */
-  protected getDataViewIdProperty(): string {
-    const dataView = this.data as CustomDataView<TData> & { getIdPropertyName?: () => string };
-    return dataView.getIdPropertyName?.() || 'id';
-  }
-
   /** Recomputes top, center, and bottom row docking for the current scroll position. */
   protected refreshRowDockingLayout(scrollTop: number = this.scrollTop, rebuildReferences = false): boolean {
-    if (rebuildReferences) {
+    const keyVersion = this.dataProvider.keyVersion?.();
+    if (rebuildReferences || keyVersion !== this.dockingKeyVersion) {
       this.dockingRowIndexByReference.clear();
+      this.dockingKeyVersion = keyVersion;
     }
     const permanentRows: PinnedRows = {
       top: this.resolveDockingRowIndexes(this._options.pinning?.rows?.top),
@@ -10946,8 +11187,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     this.updateColumns();
   }
 
-  /** Returns an array of every data object, unless you're using DataView in which case it returns a DataView object. */
-  getData<U extends CustomDataView<TData> | U[] = CustomDataView<TData>>(): U {
+  /** Returns the databinding source: the array, the SlickDataView, or the data provider the grid was given. */
+  getData<U = GridDataSource<TData>>(): U {
     return this.data as U;
   }
 

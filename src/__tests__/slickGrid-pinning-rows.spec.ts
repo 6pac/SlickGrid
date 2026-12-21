@@ -597,8 +597,8 @@ describe('SlickGrid row pinning quirks', () => {
     describe('in a plain array', () => {
       const createArrayGrid = () => {
         const items = rows(1000);
-        const findIndex = vi.spyOn(items, 'findIndex');
         const grid = createGrid({ pinning: { rows: { top: ['pending-row'], bottom: [{ id: 'pending-too' }] } } }, columns, items, 600, 250);
+        const findIndex = vi.spyOn(grid.getDataProvider(), 'rowIndexFromKey');
         stubScrollOwners(grid, { clientWidth: 600, clientHeight: 200 });
         findIndex.mockClear();
         return { grid, items, findIndex };

@@ -55,9 +55,12 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
 
   init(grid: SlickGrid) {
     this._grid = grid;
-    this._isUsingDataView = !Array.isArray(grid.getData());
+    // only a source with the DataView selected-ids API (applySelectOnAllPages) counts as a DataView here; any other
+    // source, such as an index-keyed FlexTable provider, selects through the grid rows only
+    const data = grid.getData<any>();
+    this._isUsingDataView = typeof data?.getAllSelectedFilteredIds === 'function' && typeof data?.setSelectedIds === 'function';
     if (this._isUsingDataView) {
-      this._dataView = grid.getData();
+      this._dataView = data;
     }
     this._handler
       .subscribe(this._grid.onSelectedRowsChanged, this.handleSelectedRowsChanged.bind(this))
@@ -325,7 +328,7 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
         for (let i = 0; i < this._grid.getDataLength(); i++) {
           // Get the row and check it's a selectable row before pushing it onto the stack
           const rowItem = this._grid.getDataItem(i);
-          if (!rowItem.__group && !rowItem.__groupTotals && this.checkSelectableOverride(i, rowItem, this._grid)) {
+          if (rowItem && !rowItem.__group && !rowItem.__groupTotals && this.checkSelectableOverride(i, rowItem, this._grid)) {
             rows.push(i);
           }
         }
@@ -395,7 +398,7 @@ export class SlickCheckboxSelectColumn<T = any> implements SlickPlugin {
       sortable: false,
       cssClass: this._options.cssClass,
       hideSelectAllCheckbox: this._options.hideSelectAllCheckbox,
-      formatter: this.checkboxSelectionFormatter.bind(this),
+      formatter: Object.assign(this.checkboxSelectionFormatter.bind(this), { usesDataProvider: false }),
       // exclude from all menus, defaults to true unless the option is provided differently by the user
       excludeFromColumnPicker: this._options.excludeFromColumnPicker ?? true,
       excludeFromGridMenu: this._options.excludeFromGridMenu ?? true,

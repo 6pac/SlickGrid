@@ -1,8 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Column, GridOption } from '../models';
+import { SlickBaseDataProvider } from '../slick.core';
 import { SlickGrid } from '../slick.grid';
 
 vi.useFakeTimers();
+
+/** A virtual source of `count` rows built on demand, so large row counts cost no item array. */
+class VirtualRowsProvider extends SlickBaseDataProvider<any> {
+  dataProviderType = 'Test.VirtualRowsProvider';
+
+  rowCount() {
+    return this.dataObject.count;
+  }
+
+  rowData(row: number) {
+    return { id: row, value: `Row ${row}` };
+  }
+}
 
 describe('SlickGrid rendering', () => {
   let grid: SlickGrid<any, Column> | undefined;
@@ -124,7 +138,7 @@ describe('SlickGrid rendering', () => {
     let renders = 0;
 
     const mount = (options: GridOption = {}, count = 500000) => {
-      const data = { getLength: () => count, getItem: (row: number) => ({ id: row, value: `Row ${row}` }) };
+      const data = new VirtualRowsProvider({ count });
       const slickGrid = createGrid(data, columns, options);
       stubScrollExtents(slickGrid);
       renders = 0;
