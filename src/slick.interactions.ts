@@ -475,6 +475,12 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
   let dragStartY: number | null = null;
   let pointerDragCommitted = false;
 
+  const fallbackElementFromPoint = (x: number, y: number): HTMLElement | null => {
+    const root = container.getRootNode();
+    const element = root instanceof ShadowRoot ? root.elementFromPoint?.(x, y) : null;
+    return (element ?? container.ownerDocument.elementFromPoint(x, y)) as HTMLElement | null;
+  };
+
   const isOverDropzone = (el: HTMLElement | null | undefined): boolean => !!el?.closest?.(dropzoneSelector);
   const stopAutoScroll = () => {
     clearInterval(columnScrollTimer);
@@ -841,7 +847,7 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
         if (dragGhost) {
           dragGhost.style.display = 'none';
         }
-        const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+        const el = fallbackElementFromPoint(clientX, clientY);
         if (dragGhost) {
           dragGhost.style.display = '';
         }
@@ -883,7 +889,7 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
     safely(
       () => {
         if (!droppedOnDropzone) {
-          const el = document.elementFromPoint(clientX, clientY) as HTMLElement | null;
+          const el = fallbackElementFromPoint(clientX, clientY);
           if (el?.closest?.(dropzoneSelector)) {
             droppedOnDropzone = true;
           }

@@ -34,6 +34,7 @@ const gridStub = {
   destroy: vi.fn(),
   getActiveCell: vi.fn(),
   getActiveCellNode: vi.fn(),
+  getContainerNode: () => document.body,
   getColumns: vi.fn().mockReturnValue([
     { id: 'firstName', field: 'firstName', name: 'First Name' },
     { id: 'lastName', field: 'lastName', name: 'Last Name' },
@@ -137,6 +138,37 @@ describe('CellExternalCopyManager', () => {
     afterEach(() => {
       plugin.destroy();
       vi.clearAllMocks();
+    });
+
+    it('compacts disjoint full rows but preserves gaps in disjoint cell selections', async () => {
+      vi.spyOn(gridStub, 'getDataItem').mockImplementation((row: number) => ({ firstName: `first${row}`, lastName: `last${row}` }));
+      initPlugin();
+      mockGetSelectionModel.getSelectedRanges.mockReturnValue([new SlickRange(0, 0, 0, 1), new SlickRange(2, 0, 2, 1)]);
+      gridStub.onKeyDown.notify({} as any, new SlickEventData(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true })), gridStub);
+      expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith('first0\tlast0\r\nfirst2\tlast2\r\n');
+
+      mockGetSelectionModel.getSelectedRanges.mockReturnValue([new SlickRange(0, 0, 0, 0), new SlickRange(2, 1, 2, 1)]);
+      gridStub.onKeyDown.notify({} as any, new SlickEventData(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true })), gridStub);
+      expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith('first0\t\r\n\t\r\n\tlast2\r\n');
+    });
+
+    it('uses clipboard events when the asynchronous clipboard API is unavailable', () => {
+      Object.defineProperty(navigator, 'clipboard', { value: undefined });
+      vi.spyOn(gridStub, 'getDataItem').mockReturnValue({ firstName: 'Alice', lastName: 'Smith' });
+      mockGetSelectionModel.getSelectedRanges.mockReturnValue([new SlickRange(0, 0, 0, 1)]);
+      initPlugin();
+      const copy = new Event('copy', { bubbles: true, cancelable: true });
+      const clipboardData = { setData: vi.fn(), getData: vi.fn().mockReturnValue('Bob') };
+      Object.defineProperty(copy, 'clipboardData', { value: clipboardData });
+      document.body.dispatchEvent(copy);
+      expect(copy.defaultPrevented).toBe(true);
+      expect(clipboardData.setData).toHaveBeenCalledWith('text/plain', 'Alice\tSmith\r\n');
+
+      const paste = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, 'clipboardData', { value: clipboardData });
+      document.body.dispatchEvent(paste);
+      expect(paste.defaultPrevented).toBe(true);
+      expect(clipboardData.getData).toHaveBeenCalledWith('text/plain');
     });
 
     it('should throw an error initializing the plugin without a selection model', () =>

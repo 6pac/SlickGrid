@@ -40,6 +40,27 @@ describe('slickColumnReorderDrag', () => {
     vi.restoreAllMocks();
   });
 
+  it('uses the shadow root for fallback touch hit testing', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = host.attachShadow({ mode: 'open' });
+    const header = document.createElement('div');
+    root.appendChild(header);
+    const first = createHeaderColumn('first');
+    const second = createHeaderColumn('second');
+    header.append(first, second);
+    vi.spyOn(first, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 100, 20));
+    vi.spyOn(second, 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 0, 100, 20));
+    const hitTest = vi.fn(() => second);
+    Object.defineProperty(root, 'elementFromPoint', { value: hitTest });
+    const instance = setupColumnReorderDrag({ headers: [header], container: header, viewportScrollContainerX: header, onDragEnd: vi.fn() });
+    first.dispatchEvent(createTouchEvent('touchstart', { touches: [{ clientX: 10, clientY: 10, pageX: 10 }] }));
+    document.dispatchEvent(createTouchEvent('touchmove', { touches: [{ clientX: 190, clientY: 10, pageX: 190 }] }));
+    expect(hitTest).toHaveBeenCalledWith(190, 10);
+    expect([...header.children]).toEqual([second, first]);
+    instance.destroy();
+  });
+
   it('should reconcile movable columns while preserving hidden and fixed positions', () => {
     const columns = [{ id: 'first' }, { id: 'fixed', reorderable: false }, { id: 'hidden', hidden: true }, { id: 'last' }];
 
