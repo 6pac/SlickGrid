@@ -1,6 +1,7 @@
 import type { Column, CssStyleHash, ExcelCopyBufferOption, ExternalCopyClipCommand, SlickPlugin } from '../models/index.js';
 import type { SlickGrid } from '../slick.grid.js';
-import { SlickEvent as SlickEvent_, SlickEventData, SlickEventHandler as SlickEventHandler_, SlickRange as SlickRange_, Utils as Utils_ } from '../slick.core.js';
+import { SlickEvent as SlickEvent_, SlickEventHandler as SlickEventHandler_, SlickRange as SlickRange_, Utils as Utils_ } from '../slick.core.js';
+import type { SlickEventData } from '../slick.core.js';
 
 // for (iife) load Slick methods from global Slick object, or use imports for (esm)
 const SlickEvent = IIFE_ONLY ? Slick.Event : SlickEvent_;
@@ -57,7 +58,7 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
   protected _clipboardContainer?: HTMLElement;
   protected _onClipboardEvent = (event: ClipboardEvent) => {
     if (event.clipboardData) {
-      void this.handleKeyDown(new SlickEventData(event), event.clipboardData);
+      void this.handleKeyDown(event as unknown as SlickEventData, event.clipboardData);
     }
   };
 

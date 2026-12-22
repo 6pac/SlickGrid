@@ -127,6 +127,7 @@ describe('CellExternalCopyManager', () => {
     beforeEach(() => {
       vi.spyOn(gridStub, 'getOptions').mockReturnValue(gridOptionsMock);
       Object.defineProperty(globalThis.navigator, 'clipboard', {
+        configurable: true,
         value: {
           readText: vi.fn(() => Promise.resolve('')),
           writeText: vi.fn(() => Promise.resolve()),
@@ -153,7 +154,7 @@ describe('CellExternalCopyManager', () => {
     });
 
     it('uses clipboard events when the asynchronous clipboard API is unavailable', () => {
-      Object.defineProperty(navigator, 'clipboard', { value: undefined });
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
       vi.spyOn(gridStub, 'getDataItem').mockReturnValue({ firstName: 'Alice', lastName: 'Smith' });
       mockGetSelectionModel.getSelectedRanges.mockReturnValue([new SlickRange(0, 0, 0, 1)]);
       initPlugin();
@@ -169,6 +170,19 @@ describe('CellExternalCopyManager', () => {
       document.body.dispatchEvent(paste);
       expect(paste.defaultPrevented).toBe(true);
       expect(clipboardData.getData).toHaveBeenCalledWith('text/plain');
+    });
+
+    it('leaves browser clipboard events alone when the async Clipboard API is available', () => {
+      initPlugin();
+      const clipboardData = { setData: vi.fn(), getData: vi.fn().mockReturnValue('') };
+      for (const type of ['copy', 'paste']) {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+        document.body.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+      expect(clipboardData.setData).not.toHaveBeenCalled();
+      expect(clipboardData.getData).not.toHaveBeenCalled();
     });
 
     it('should throw an error initializing the plugin without a selection model', () =>
