@@ -235,6 +235,17 @@ grid.onBeforeSort.subscribe((_e, _args) => {
 
 Use it to block sorting while data loads, or to route sorting to a server instead of the client.
 
+### 8. Turn header sorting off for a while
+
+Call `disableHeaderSort()` when the user must not sort at all for a time, such as while they put rows in order by dragging:
+
+```ts
+grid.disableHeaderSort();      // headers stop sorting, and the sort indicators are cleared
+grid.disableHeaderSort(false); // headers sort again
+```
+
+It covers every column, by mouse and keyboard, and leaves each column's `sortable` as it is. It does not trigger `onSort` or change the order of your data, so re-order the data yourself if you need to. You can still show an indicator with `setSortColumns` while header sorting is off.
+
 ## Re-sorting after data changes
 
 A DataView does not re-sort automatically when the data changes. After you add or replace items, call [`reSort`](/reference/dataview#m-reSort) to re-apply the last sort:

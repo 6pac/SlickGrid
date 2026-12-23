@@ -5203,6 +5203,56 @@ describe('SlickGrid core file', () => {
         expect(onBeforeSortSpy).not.toHaveBeenCalled();
       });
 
+      describe('disableHeaderSort()', () => {
+        const sortHeader = (type: 'click' | 'keydown') => {
+          const event = type === 'click' ? new MouseEvent('click', { bubbles: true }) : new KeyboardEvent('keydown', { key: 'Enter', bubbles: true });
+          container.querySelector('.slick-header-column')!.dispatchEvent(event);
+        };
+        const createSortableGrid = () => {
+          const columns = [{ id: 'name', field: 'name', name: 'Name', sortable: true }] as Column[];
+          grid = new SlickGrid<any, Column>(container, [{ id: 0, name: 'John' }], columns, defaultOptions);
+          return vi.spyOn(grid.onSort, 'notify');
+        };
+
+        it('should clear the sort columns and indicators without triggering onSort', () => {
+          const onSortSpy = createSortableGrid();
+          grid.setSortColumns([{ columnId: 'name', sortAsc: true }]);
+          expect(container.querySelector('.slick-header-column-sorted')).toBeTruthy();
+
+          grid.disableHeaderSort();
+
+          expect(grid.getSortColumns()).toEqual([]);
+          expect(container.querySelector('.slick-header-column-sorted')).toBeNull();
+          expect(onSortSpy).not.toHaveBeenCalled();
+        });
+
+        it.each(['click', 'keydown'] as const)('should ignore a header %s until it is turned back on', (type) => {
+          const onSortSpy = createSortableGrid();
+
+          grid.disableHeaderSort(true);
+          sortHeader(type);
+          expect(onSortSpy).not.toHaveBeenCalled();
+          expect(grid.getSortColumns()).toEqual([]);
+
+          grid.disableHeaderSort(false);
+          sortHeader(type);
+          expect(onSortSpy).toHaveBeenCalledTimes(1);
+          expect(grid.getSortColumns()).toEqual([expect.objectContaining({ columnId: 'name' })]);
+        });
+
+        it('should stay off when the headers are created again, and keep sort columns set from code', () => {
+          const onSortSpy = createSortableGrid();
+
+          grid.disableHeaderSort();
+          grid.setColumns(grid.getColumns());
+          grid.setSortColumns([{ columnId: 'name', sortAsc: false }]);
+          sortHeader('click');
+
+          expect(onSortSpy).not.toHaveBeenCalled();
+          expect(grid.getSortColumns()).toEqual([{ columnId: 'name', sortAsc: false }]);
+        });
+      });
+
       it('should not trigger onBeforeSort when clicking on slick-header-columns div', () => {
         grid = new SlickGrid<any, Column>(container, [], columns, { ...defaultOptions, multiColumnSort: false });
         const headerColumns = container.querySelectorAll<HTMLDivElement>('.slick-header-columns');
