@@ -46,13 +46,14 @@ A formatter that returns `null` or `undefined` produces an empty cell.
 
 ### The result object
 
-Return a result object when you also want to change the cell's classes or its tooltip. Both variants share these optional fields:
+Return a result object when you also want to change the cell's classes, tooltip or inline style. Both variants share these optional fields:
 
 | Field | Effect |
 | --- | --- |
 | `addClasses` | CSS classes to add to the cell's `div` (space-separated). |
 | `removeClasses` | CSS classes to remove from the cell's `div`. |
 | `toolTip` | Sets the cell `div`'s `title` attribute. |
+| `style` | Sets inline styles on the cell's `div`, from a CSS string or a style object. |
 | `insertElementAfterTarget` | Inserts an element after the cell for advanced formatter layouts. |
 
 The two variants differ only in how you give the content:
@@ -173,6 +174,17 @@ const statusFormatter: Formatter = (row, cell, value) => ({
 ```
 
 `addClasses` adds to the cell's classes; it does not replace them. Use `removeClasses` to drop a class the cell already has.
+
+Use `style` when the value itself decides the look, such as a colour stored in your data:
+
+```typescript
+const colorFormatter: Formatter = (row, cell, value) => ({
+  text: value,
+  style: { backgroundColor: value }, // or a string: `background-color: ${value}`
+});
+```
+
+The grid replaces the previous `style` each time it formats the cell, so return no `style` to clear it. It is safe under a strict CSP. Leave the cell's position and size to the grid, and prefer `addClasses` when a fixed set of looks is enough.
 
 ### 5. Reuse a formatter with `params`
 

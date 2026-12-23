@@ -573,6 +573,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   /** Defers expensive horizontal virtual-cell renders so compositor offsets can paint first. */
   protected singleViewportRenderTimer?: number;
   protected animationFrameTimeouts = new Set<number>();
+  /** Names of the inline style properties that a formatter last set on each cell node. */
+  protected formatterStyleProps = new WeakMap<HTMLElement, string[]>();
   /** Coalesces sticky-column resolution to one layout pass per animation frame. */
   protected stickyColumnLayoutFrame?: number;
 
@@ -5754,6 +5756,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       });
     }
 
+    if (!isPrimitiveOrHTML(formatterResult)) {
+      this.applyFormatterStyle(cellDiv, (formatterResult as FormatterResultObject).style);
+    }
+
     // if there is a corresponding row (if not, this is the Add New row or this data hasn't been loaded yet)
     if (item) {
       const cellResult = isPrimitiveOrHTML(formatterResult)
@@ -7799,7 +7805,9 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     if (formatterResult === null || formatterResult === undefined) {
       formatterResult = '';
     }
-    if (isPrimitiveOrHTML(formatterResult)) {
+    const isContentOnly = isPrimitiveOrHTML(formatterResult);
+    this.applyFormatterStyle(cellNode, isContentOnly ? undefined : (formatterResult as FormatterResultObject).style);
+    if (isContentOnly) {
       this.applyHtmlCode(cellNode, formatterResult as string | HTMLElement);
       return;
     }
@@ -7816,6 +7824,28 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     }
     if ((formatterResult as FormatterResultObject).toolTip) {
       cellNode.setAttribute('title', (formatterResult as FormatterResultObject).toolTip!);
+    }
+  }
+
+  /**
+   * Replaces the inline style that a formatter last gave to a cell node, leaving the grid's own inline styles in place.
+   * It only uses the CSSOM, never the `style` attribute, so that it works under a strict Content Security Policy.
+   */
+  protected applyFormatterStyle(cellNode: HTMLElement, style?: FormatterResultObject['style']): void {
+    this.formatterStyleProps.get(cellNode)?.forEach((prop) => cellNode.style.removeProperty(prop));
+    this.formatterStyleProps.delete(cellNode);
+    if (style) {
+      const setStyle = (target: CSSStyleDeclaration) => {
+        if (typeof style === 'string') {
+          target.cssText += `;${style}`;
+        } else {
+          Object.assign(target, style);
+        }
+      };
+      const parsed = document.createElement('div').style;
+      setStyle(parsed);
+      setStyle(cellNode.style);
+      this.formatterStyleProps.set(cellNode, Array.from(parsed));
     }
   }
 
