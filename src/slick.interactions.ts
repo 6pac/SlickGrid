@@ -1044,6 +1044,10 @@ export function setupDropzonePillDrag(options: DropzonePillDragOption) {
   };
 
   const onDragEnd = () => {
+    // a native drag that takes over from the pointer fallback (Firefox on Linux) ends without a mouseup
+    if (dragStartX !== null) {
+      resetPointerDrag();
+    }
     if (draggedPill) {
       const currentPill = draggedPill;
       if (draggingCssClass) {
@@ -1148,18 +1152,22 @@ export function setupDropzonePillDrag(options: DropzonePillDragOption) {
     document.removeEventListener('touchcancel', onPointerUp as EventListener);
   };
 
-  const onPointerUp = () => {
+  const resetPointerDrag = () => {
     cleanupPointerListeners();
-    const currentPill = draggedPill;
-    if (currentPill && draggingCssClass) {
-      currentPill.classList.remove(draggingCssClass);
-    }
-    draggedPill = null;
     dragStartX = null;
     dragStartY = null;
     fallbackActive = false;
     // Re-enable text selection after drag completes
     document.body.style.userSelect = '';
+  };
+
+  const onPointerUp = () => {
+    resetPointerDrag();
+    const currentPill = draggedPill;
+    if (currentPill && draggingCssClass) {
+      currentPill.classList.remove(draggingCssClass);
+    }
+    draggedPill = null;
     if (currentPill) {
       options.onPillDragEnd?.(currentPill);
     }

@@ -2006,6 +2006,30 @@ describe('slickColumnReorderDrag', () => {
     expect(onPillDragEnd).toHaveBeenCalledWith(firstPill);
   });
 
+  it('should restore text selection when a native pill drag takes over from the Firefox/Linux mouse fallback', () => {
+    vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (X11; Linux x86_64; rv:153.0) Gecko/20100101 Firefox/153.0');
+    const dropzoneElm = document.createElement('div');
+    const pill = document.createElement('div');
+    pill.className = 'slick-dropped-grouping';
+    dropzoneElm.appendChild(pill);
+    document.body.appendChild(dropzoneElm);
+    const onPillDragEnd = vi.fn();
+    const instance = setupDropzonePillDrag({ dropzoneElm, onPillDragEnd });
+
+    pill.dispatchEvent(createMouseEvent('mousedown', { clientX: 10, clientY: 10 }));
+    expect(document.body.style.userSelect).toBe('none');
+
+    // the browser sends no mouseup once its native drag has started
+    pill.dispatchEvent(createDragEvent('dragstart'));
+    pill.dispatchEvent(createDragEvent('dragend'));
+    expect(document.body.style.userSelect).toBe('');
+    expect(onPillDragEnd).toHaveBeenCalledTimes(1);
+
+    document.dispatchEvent(createMouseEvent('mouseup'));
+    expect(onPillDragEnd).toHaveBeenCalledTimes(1);
+    instance.destroy();
+  });
+
   it('should reorder dropzone pills and clear dragging class on touch fallback', () => {
     const dropzoneElm = document.createElement('div');
     const firstPill = document.createElement('div');
