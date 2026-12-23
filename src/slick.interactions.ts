@@ -407,6 +407,25 @@ function getPointerPos(e: DragEvent | MouseEvent | TouchEvent) {
 
 const isRtl = (el: HTMLElement): boolean => getComputedStyle(el).direction === 'rtl';
 
+let selectionLocks = 0;
+let previousUserSelect = '';
+let previousUserSelectPriority = '';
+const lockBodyTextSelection = () => {
+  const style = document.body.style;
+  if (selectionLocks++ === 0) {
+    previousUserSelect = style.getPropertyValue('user-select');
+    previousUserSelectPriority = style.getPropertyPriority('user-select');
+    style.setProperty('user-select', 'none');
+  }
+  let released = false;
+  return () => {
+    if (!released && --selectionLocks === 0) {
+      style.setProperty('user-select', previousUserSelect, previousUserSelectPriority);
+    }
+    released = true;
+  };
+};
+
 /** Returns the shadow root an element is in, or its document when it isn't in one. */
 const getElementRoot = (el: HTMLElement): Document | ShadowRoot => {
   const root = el.getRootNode();
@@ -487,6 +506,7 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
   let dragStartX: number | null = null;
   let dragStartY: number | null = null;
   let pointerDragCommitted = false;
+  let releaseBodyTextSelection: (() => void) | undefined;
 
   // a dropzone can be next to the grid inside the same shadow root, or outside of it in the document
   const dropzoneRoots = new Set<Document | ShadowRoot>([getElementRoot(container), document]);
@@ -610,6 +630,8 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
   };
 
   const resetDragState = () => {
+    releaseBodyTextSelection?.();
+    releaseBodyTextSelection = undefined;
     draggedEl = null;
     originalParent = null;
     originalNextSibling = null;
@@ -854,7 +876,7 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
         createFallbackGhost(draggedEl, clientX, clientY);
         draggedEl.classList.add(dragActiveClass);
         // Disable text selection only after drag intent is confirmed
-        document.body.style.userSelect = 'none';
+        releaseBodyTextSelection ??= lockBodyTextSelection();
         pointerDragCommitted = true;
       }
 
@@ -938,8 +960,6 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
       options.onDragEnd(reorderedIds, originalIds);
     }
     resetDragState();
-    // Re-enable text selection after drag completes
-    document.body.style.userSelect = '';
   };
 
   for (const parent of headers) {
@@ -1012,6 +1032,7 @@ export function setupDropzonePillDrag(options: DropzonePillDragOption) {
   let fallbackActive = false;
   let dragStartX: number | null = null;
   let dragStartY: number | null = null;
+  let releaseBodyTextSelection: (() => void) | undefined;
 
   // ── Native pill drag ──────────────────────────────────────────────────────
 
@@ -1099,7 +1120,7 @@ export function setupDropzonePillDrag(options: DropzonePillDragOption) {
         pill.classList.add(draggingCssClass);
       }
       // Disable text selection during drag
-      document.body.style.userSelect = 'none';
+      releaseBodyTextSelection ??= lockBodyTextSelection();
       if ('touches' in e) {
         document.addEventListener('touchmove', onPointerMove as EventListener, { passive: false });
         document.addEventListener('touchend', onPointerUp as EventListener);
@@ -1157,8 +1178,8 @@ export function setupDropzonePillDrag(options: DropzonePillDragOption) {
     dragStartX = null;
     dragStartY = null;
     fallbackActive = false;
-    // Re-enable text selection after drag completes
-    document.body.style.userSelect = '';
+    releaseBodyTextSelection?.();
+    releaseBodyTextSelection = undefined;
   };
 
   const onPointerUp = () => {
@@ -1199,7 +1220,7 @@ export function setupDropzonePillDrag(options: DropzonePillDragOption) {
     if (isFfLinux) {
       dropzoneElm.removeEventListener('mousedown', onPointerDown as EventListener);
     }
-    cleanupPointerListeners();
+    resetPointerDrag();
     draggedPill = null;
     dragStartX = null;
     dragStartY = null;

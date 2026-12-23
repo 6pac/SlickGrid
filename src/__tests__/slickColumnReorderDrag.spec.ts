@@ -62,6 +62,7 @@ describe('slickColumnReorderDrag', () => {
   });
 
   it('positions the fallback drag ghost at the pointer without relying on a theme', () => {
+    document.body.style.userSelect = 'text';
     const header = document.createElement('div');
     document.body.appendChild(header);
     const first = createHeaderColumn('first');
@@ -77,6 +78,7 @@ describe('slickColumnReorderDrag', () => {
     expect(ghost.style).toMatchObject({ position: 'fixed', left: '50px', top: '40px', width: '120px', height: '30px', boxSizing: 'border-box', pointerEvents: 'none' });
 
     instance.destroy();
+    expect(document.body.style.userSelect).toBe('text');
     expect(document.querySelector('.slick-header-column-drag-ghost')).toBeNull();
     Reflect.deleteProperty(document, 'elementFromPoint');
   });
@@ -2007,6 +2009,7 @@ describe('slickColumnReorderDrag', () => {
   });
 
   it('should restore text selection when a native pill drag takes over from the Firefox/Linux mouse fallback', () => {
+    document.body.style.userSelect = 'text';
     vi.spyOn(window.navigator, 'userAgent', 'get').mockReturnValue('Mozilla/5.0 (X11; Linux x86_64; rv:153.0) Gecko/20100101 Firefox/153.0');
     const dropzoneElm = document.createElement('div');
     const pill = document.createElement('div');
@@ -2022,7 +2025,7 @@ describe('slickColumnReorderDrag', () => {
     // the browser sends no mouseup once its native drag has started
     pill.dispatchEvent(createDragEvent('dragstart'));
     pill.dispatchEvent(createDragEvent('dragend'));
-    expect(document.body.style.userSelect).toBe('');
+    expect(document.body.style.userSelect).toBe('text');
     expect(onPillDragEnd).toHaveBeenCalledTimes(1);
 
     document.dispatchEvent(createMouseEvent('mouseup'));
