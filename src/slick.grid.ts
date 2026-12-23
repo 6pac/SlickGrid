@@ -1769,6 +1769,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
             return;
           }
 
+          const currentSortColumns = this.sortColumns;
+          this.sortColumns = currentSortColumns.map((col) => ({ ...col }));
           const previousSortColumns = this.sortColumns.slice();
           let sortColumn: ColumnSort | null = null;
           let i = 0;
@@ -1838,9 +1840,12 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
             };
           }
 
+          const newSortColumns = this.sortColumns;
           if (this.triggerEvent(this.onBeforeSort, onSortArgs, e).getReturnValue() !== false) {
             this.setSortColumns(this.sortColumns);
             this.triggerEvent(this.onSort, onSortArgs, e);
+          } else if (this.sortColumns === newSortColumns) {
+            this.sortColumns = currentSortColumns;
           }
         }
       };
