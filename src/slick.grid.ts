@@ -563,6 +563,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected rowDockingStale = false;
   protected dockingChromeByColumn: Map<number, HTMLElement[]> = new Map<number, HTMLElement[]>();
   protected sortColumns: ColumnSort[] = [];
+  protected headerSortDisabled = false;
   protected columnPosLeft: number[] = [];
   protected columnPosRight: number[] = [];
 
@@ -1754,7 +1755,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     this._bindingEventService.unbindAll('colsorts');
     this._headers.forEach((header) => {
       const sortCallback = (e: (MouseEvent | KeyboardEvent) & { target: HTMLElement }) => {
-        if (this.columnResizeDragging || e.target.classList.contains('slick-resizable-handle')) {
+        if (this.headerSortDisabled || this.columnResizeDragging || e.target.classList.contains('slick-resizable-handle')) {
           return;
         }
 
@@ -3460,6 +3461,20 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       }
       i++;
     });
+  }
+
+  /**
+   * Turns sorting from the column headers (by mouse or keyboard) off or on for the whole grid.
+   * Turning it off also clears the sort columns and their indicators. Like `setSortColumns()`, that neither
+   * triggers `onSort` nor changes the order of the data, and `setSortColumns()` can still be called while it is off.
+   *
+   * @param {boolean} [disable=true] - `true` to turn header sorting off, `false` to turn it back on
+   */
+  disableHeaderSort(disable = true): void {
+    this.headerSortDisabled = disable;
+    if (disable) {
+      this.setSortColumns([]);
+    }
   }
 
   /** Returns the current array of column definitions. */
