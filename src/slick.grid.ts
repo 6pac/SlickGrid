@@ -4082,7 +4082,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     // if so, do not steal the focus from the editor
     if (this.getEditorLock()?.commitCurrentEdit()) {
       this.setFocus();
-      if (this._options.autoEdit && !this._options.autoCommitEdit && navigateCellDown) {
+      const hasRowBelow = this.activeRow < this.getDataLengthIncludingAddNew() - 1;
+      if (this._options.autoEdit && !this._options.autoCommitEdit && navigateCellDown && hasRowBelow) {
         this.navigateDown();
       }
     }

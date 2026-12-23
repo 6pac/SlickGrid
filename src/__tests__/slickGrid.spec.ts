@@ -8613,6 +8613,52 @@ describe('SlickGrid core file', () => {
           expect(onKeyDownSpy).toHaveBeenCalled();
         });
 
+        describe('committing with Enter when "autoEdit" is enabled', () => {
+          const editAndPressEnter = (row: number, options: Partial<GridOption> = {}) => {
+            const columns = [
+              { id: 'name', field: 'name', name: 'Name' },
+              { id: 'age', field: 'age', name: 'Age', editor: InputEditor },
+            ] as Column[];
+            const data = [{ id: 0, name: 'John', age: 20 }, { id: 1, name: 'Jane', age: 30 }];
+            grid = new SlickGrid<any, Column>(container, data, columns, {
+              ...defaultOptions,
+              enableCellNavigation: true,
+              editable: true,
+              autoEdit: true,
+              ...options,
+            });
+            grid.setActiveCell(row, 1);
+            grid.editActiveCell(InputEditor as any);
+            expect(grid.getCellEditor()).toBeTruthy();
+
+            const event = new CustomEvent('keydown');
+            Object.defineProperty(event, 'key', { writable: true, value: 'Enter' });
+            container.querySelector('.grid-canvas-left')!.dispatchEvent(event);
+          };
+
+          it('should open the editor in the row below', () => {
+            editAndPressEnter(0);
+
+            expect(grid.getActiveCell()).toEqual(expect.objectContaining({ row: 1, cell: 1 }));
+            expect(grid.getCellEditor()).toBeTruthy();
+          });
+
+          it('should close the editor and stay on the cell when it is in the last row', () => {
+            editAndPressEnter(1);
+
+            expect(grid.getActiveCell()).toEqual(expect.objectContaining({ row: 1, cell: 1 }));
+            expect(grid.getCellEditor()).toBeNull();
+            expect(grid.getEditorLock()!.isActive()).toBe(false);
+          });
+
+          it('should open the editor in the add-new row from the last data row', () => {
+            editAndPressEnter(1, { enableAddRow: true });
+
+            expect(grid.getActiveCell()).toEqual(expect.objectContaining({ row: 2, cell: 1 }));
+            expect(grid.getCellEditor()).toBeTruthy();
+          });
+        });
+
         it('should commit editor & set focus to next down cell when triggering Enter key with an active Editor', () => {
           const columns = [
             { id: 'name', field: 'name', name: 'Name' },
