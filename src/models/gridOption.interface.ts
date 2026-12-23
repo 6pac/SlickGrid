@@ -303,7 +303,7 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
   /** What is the minimum row buffer to use? */
   minRowBuffer?: number;
 
-  /** Defaults to 1. Extra horizontal render buffer as a fraction of the viewport width, on each side. */
+  /** Defaults to 1. Extra horizontal render buffer as a fraction of the viewport width, on each side. A smaller buffer keeps fewer cells in the DOM but renders more often while scrolling. */
   horizontalViewportBuffer?: number;
 
   /** What is the maximum row buffer to use? */

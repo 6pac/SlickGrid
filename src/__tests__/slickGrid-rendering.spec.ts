@@ -119,6 +119,58 @@ describe('SlickGrid rendering', () => {
     });
   });
 
+  describe('horizontalViewportBuffer', () => {
+    const VIEWPORT_WIDTH = 800;
+    const columns = Array.from({ length: 100 }, (_, c) => ({ id: `c${c}`, field: `c${c}`, name: `Col ${c}`, width: 100 })) as Column[];
+    const data = Array.from({ length: 20 }, (_, id) => ({ id }));
+
+    const createWideGrid = (options: GridOption = {}) => {
+      const slickGrid = createGrid(data, columns, options, { width: VIEWPORT_WIDTH, height: 300 });
+      stubScrollExtents(slickGrid, columns.length * 100);
+      return slickGrid;
+    };
+
+    // the columns the viewport shows at this scroll position that have no cell in the first row
+    const getBlankColumns = (slickGrid: SlickGrid<any, Column>, left: number) =>
+      columns.map((_, c) => c).filter((c) => c * 100 < left + VIEWPORT_WIDTH && (c + 1) * 100 > left && !slickGrid.getCellNode(0, c));
+
+    it.each([
+      ['defaults to one viewport width', undefined, 2200, 4600],
+      ['applies a fraction of the viewport width', 0.25, 2800, 4000],
+      ['renders only the viewport when set to 0', 0, 3000, 3800],
+      ['treats a negative value as 0', -1, 3000, 3800],
+    ])('%s on each side of the rendered range', (_, horizontalViewportBuffer, leftPx, rightPx) => {
+      const slickGrid = createWideGrid(horizontalViewportBuffer === undefined ? {} : { horizontalViewportBuffer });
+
+      expect(slickGrid.getRenderedRange(0, 3000)).toMatchObject({ leftPx, rightPx });
+    });
+
+    it.each([0, 0.25, 0.5, 1, 2])('leaves no blank cells in the viewport while scrolling with a buffer of %s', (horizontalViewportBuffer) => {
+      const slickGrid = createWideGrid({ horizontalViewportBuffer });
+
+      for (const left of [100, 300, 600, 630, 700, 900]) {
+        scrollViewport(slickGrid, undefined, left);
+        vi.runAllTimers();
+
+        expect(getBlankColumns(slickGrid, left)).toEqual([]);
+      }
+    });
+
+    it('waits until most of the default buffer is scrolled before rendering again', () => {
+      const slickGrid = createWideGrid();
+      const onRenderedSpy = vi.fn();
+      slickGrid.onRendered.subscribe(onRenderedSpy);
+
+      scrollViewport(slickGrid, undefined, 640);
+      vi.runAllTimers();
+      expect(onRenderedSpy).not.toHaveBeenCalled();
+
+      scrollViewport(slickGrid, undefined, 641);
+      vi.runAllTimers();
+      expect(onRenderedSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('synchronous scrolling and cell rendering fast paths', () => {
     const columns = Array.from({ length: 30 }, (_, col) => ({ id: `c${col}`, field: 'value', name: `Column ${col}`, width: 100 })) as Column[];
     let renders = 0;
