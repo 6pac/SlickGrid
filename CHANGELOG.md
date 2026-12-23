@@ -3,6 +3,20 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+## [6.1.1](https://github.com/6pac/SlickGrid/compare/6.1.0...6.1.1) (2026-12-23)
+
+### Bug Fixes
+
+* improve grid keyboard and screen reader accessibility ([#1360](https://github.com/6pac/SlickGrid/issues/1360)) ([09be7f5](https://github.com/6pac/SlickGrid/commit/09be7f5fad08f2b9804eeb0a3f2ec99ad499fcba))
+* **plugins:** pass the grid row to selectableOverride on selection change ([#1353](https://github.com/6pac/SlickGrid/issues/1353)) ([b992f10](https://github.com/6pac/SlickGrid/commit/b992f10e02a2ff295e2cc51e06d9db42885f5ee4))
+* restore column dragging and clipboard behavior ([#1368](https://github.com/6pac/SlickGrid/issues/1368)) ([c1d2fe8](https://github.com/6pac/SlickGrid/commit/c1d2fe8f8fc11a63c6a90790475a4d8d97fcb062))
+* support header grouping in Shadow DOM and position the drag ghost ([#1369](https://github.com/6pac/SlickGrid/issues/1369)) ([e1a1bcf](https://github.com/6pac/SlickGrid/commit/e1a1bcf831c570b8ae2fafdc3f7d0b077835a3cb))
+
+### Performance Improvements
+
+* **core:** improve column resize responsiveness during dragging ([#1363](https://github.com/6pac/SlickGrid/issues/1363)) ([89c2ac5](https://github.com/6pac/SlickGrid/commit/89c2ac5f8316b4484a1fce5716b8b919d2d0ccb9))
+* reduce header layout and add horizontal render buffer ([#1367](https://github.com/6pac/SlickGrid/issues/1367)) ([c2bc15b](https://github.com/6pac/SlickGrid/commit/c2bc15bb79a64d81a01cb3e1bb1d21029e0022c0))
+
 # [6.1.0](https://github.com/6pac/SlickGrid/compare/6.0.0...6.1.0) (2026-12-10)
 
 ### Bug Fixes
