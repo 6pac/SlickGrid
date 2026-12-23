@@ -22,11 +22,13 @@ const grid = {
   getData: vi.fn(() => dataView),
   getEditorLock: vi.fn(() => ({ commitCurrentEdit: vi.fn(() => true) })),
   getHeaderColumn: vi.fn(),
+  getOptions: vi.fn(() => ({})),
   getPreHeaderPanel: vi.fn(),
   getTopHeaderPanel: vi.fn(() => null),
   getColumns: vi.fn(() => columns),
   getPubSubService: vi.fn(),
   getUID: () => gridUid,
+  getViewportNode: vi.fn(),
   updateColumnHeader: vi.fn(),
   onHeaderCellRendered: new SlickEvent(),
 } as unknown as SlickGrid;
@@ -181,6 +183,35 @@ describe('SlickDraggableGrouping', () => {
     toggle.click();
     expect(toggle.classList.contains('expanded')).toBe(true);
     expect(dataView.expandAllGroups).toHaveBeenCalledOnce();
+  });
+
+  describe('inside a shadow root', () => {
+    beforeEach(() => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      host.attachShadow({ mode: 'open' }).appendChild(gridContainer);
+    });
+
+    it('makes the header columns draggable', () => {
+      const header = document.createElement('div');
+      header.className = 'slick-header-columns slick-header-columns-left';
+      const column = makeHeader(columns[0]);
+      column.className = 'slick-header-column';
+      header.appendChild(column);
+      gridContainer.appendChild(header);
+      plugin.init(grid);
+
+      plugin.getSetupColumnReorder(grid, null, null, vi.fn(), vi.fn(), columns, vi.fn(), gridUid, vi.fn());
+
+      expect(column.draggable).toBe(true);
+    });
+
+    it('removes the grouping UI when destroyed', () => {
+      plugin.init(grid);
+      plugin.destroy();
+
+      expect(dropzone.childElementCount).toBe(0);
+    });
   });
 
   it('removes listeners and grouping UI when destroyed', () => {

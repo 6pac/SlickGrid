@@ -164,9 +164,8 @@ export class SlickDraggableGrouping {
     const dropzoneElm = grid.getTopHeaderPanel() || grid.getPreHeaderPanel();
     const groupTogglerElm = dropzoneElm.querySelector<HTMLDivElement>('.slick-group-toggle-all');
     const containerElm = grid.getContainerNode();
-    const headerRoot = `.${grid.getUID()} .slick-header-columns`;
     const headers = (['left', 'center', 'right'] as const)
-      .map((band) => document.querySelector<HTMLDivElement>(`${headerRoot}.slick-header-columns-${band}`))
+      .map((band) => containerElm.querySelector<HTMLDivElement>(`.slick-header-columns.slick-header-columns-${band}`))
       .filter((header): header is HTMLDivElement => !!header);
 
     // restore the dropzone UI that gets altered while a header drag is in flight (hidden pills, shown placeholder, hover classes)
@@ -261,7 +260,7 @@ export class SlickDraggableGrouping {
     this.onGroupChanged.unsubscribe();
     this._handler.unsubscribeAll();
     this._bindingEventService.unbindAll();
-    Utils.emptyElement(document.querySelector(`.${this._gridUid} .slick-preheader-panel,.${this._gridUid} .slick-topheader-panel`));
+    Utils.emptyElement(this._grid?.getContainerNode()?.querySelector('.slick-preheader-panel,.slick-topheader-panel'));
   }
 
   protected destroyColumnReorderInstance() {

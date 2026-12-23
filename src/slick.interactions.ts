@@ -407,6 +407,38 @@ function getPointerPos(e: DragEvent | MouseEvent | TouchEvent) {
 
 const isRtl = (el: HTMLElement): boolean => getComputedStyle(el).direction === 'rtl';
 
+let selectionLocks = 0;
+let previousUserSelect = '';
+let previousUserSelectPriority = '';
+const lockBodyTextSelection = () => {
+  const style = document.body.style;
+  if (selectionLocks++ === 0) {
+    previousUserSelect = style.getPropertyValue('user-select');
+    previousUserSelectPriority = style.getPropertyPriority('user-select');
+    style.setProperty('user-select', 'none');
+  }
+  let released = false;
+  return () => {
+    if (!released && --selectionLocks === 0) {
+      style.setProperty('user-select', previousUserSelect, previousUserSelectPriority);
+    }
+    released = true;
+  };
+};
+
+/** Returns the shadow root an element is in, or its document when it isn't in one. */
+const getElementRoot = (el: HTMLElement): Document | ShadowRoot => {
+  const root = el.getRootNode();
+  return root instanceof ShadowRoot ? root : el.ownerDocument;
+};
+
+/**
+ * Finds the element at a viewport position as seen from `contextElm`. The document only finds the
+ * host of a shadow root, so when `contextElm` is inside one, search in there first.
+ */
+const elementFromPoint = (contextElm: HTMLElement, x: number, y: number): HTMLElement | null =>
+  (getElementRoot(contextElm).elementFromPoint?.(x, y) ?? contextElm.ownerDocument.elementFromPoint(x, y)) as HTMLElement | null;
+
 /**
  * Applies a column header drag to a column list: every column listed in `originalIds` hands its index
  * to the column at the same position in `reorderedIds`, so hidden and non-reorderable columns, and
@@ -474,12 +506,10 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
   let dragStartX: number | null = null;
   let dragStartY: number | null = null;
   let pointerDragCommitted = false;
+  let releaseBodyTextSelection: (() => void) | undefined;
 
-  const fallbackElementFromPoint = (x: number, y: number): HTMLElement | null => {
-    const root = container.getRootNode();
-    const element = root instanceof ShadowRoot ? root.elementFromPoint?.(x, y) : null;
-    return (element ?? container.ownerDocument.elementFromPoint(x, y)) as HTMLElement | null;
-  };
+  // a dropzone can be next to the grid inside the same shadow root, or outside of it in the document
+  const dropzoneRoots = new Set<Document | ShadowRoot>([getElementRoot(container), document]);
 
   const isOverDropzone = (el: HTMLElement | null | undefined): boolean => !!el?.closest?.(dropzoneSelector);
   const stopAutoScroll = () => {
@@ -514,7 +544,9 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
   };
 
   const clearDropzoneHoverClasses = () => {
-    document.querySelectorAll<HTMLElement>(dropzoneSelector).forEach((el) => el.classList.remove(dropzoneHoverClass));
+    dropzoneRoots.forEach((root) =>
+      root.querySelectorAll<HTMLElement>(dropzoneSelector).forEach((el) => el.classList.remove(dropzoneHoverClass))
+    );
   };
 
   const safely = (operation: () => void, onError?: (error: unknown) => void) => {
@@ -593,11 +625,13 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
 
   const clearDropzoneTarget = () => (dropzoneTargetActive = false);
   const clearFallbackGhost = () => {
-    dragGhost?.parentElement?.removeChild(dragGhost);
+    dragGhost?.remove();
     dragGhost = null;
   };
 
   const resetDragState = () => {
+    releaseBodyTextSelection?.();
+    releaseBodyTextSelection = undefined;
     draggedEl = null;
     originalParent = null;
     originalNextSibling = null;
@@ -617,13 +651,23 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
     const rect = source.getBoundingClientRect();
     dragGhost = source.cloneNode(true) as HTMLElement;
     dragGhost.classList.add('slick-header-column-drag-ghost');
-    // Explicitly set dimensions and styles so the ghost renders correctly outside its original container
-    dragGhost.style.width = `${rect.width}px`;
-    dragGhost.style.height = `${rect.height}px`;
-    dragGhost.style.opacity = '0.8';
-    dragGhost.style.left = `${clientX}px`;
-    dragGhost.style.top = `${clientY}px`;
-    document.body.appendChild(dragGhost);
+    // Position the ghost with inline styles, the header styles of the themes would otherwise keep it in the page flow
+    Object.assign(dragGhost.style, {
+      position: 'fixed',
+      left: `${clientX}px`,
+      top: `${clientY}px`,
+      width: `${rect.width}px`,
+      height: `${rect.height}px`,
+      margin: '0',
+      opacity: '0.8',
+      pointerEvents: 'none',
+      transform: 'translate(-8px, -8px)',
+      zIndex: '9999',
+    });
+    dragGhost.style.setProperty('box-sizing', 'border-box', 'important');
+    // a theme loaded inside a shadow root only styles the elements of that shadow root
+    const root = getElementRoot(container);
+    (root instanceof ShadowRoot ? root : document.body).appendChild(dragGhost);
   };
 
   const updateFallbackGhost = (clientX: number, clientY: number) => {
@@ -649,15 +693,18 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
     const target = e.target as HTMLElement | null;
     const relatedTarget =
       (e.relatedTarget as HTMLElement | null) ??
-      (e.clientX !== undefined && e.clientY !== undefined ? (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null) : null);
+      (e.clientX !== undefined && e.clientY !== undefined ? elementFromPoint(container, e.clientX, e.clientY) : null);
     if (isOverDropzone(target) && !isOverDropzone(relatedTarget)) {
       dropzoneTargetActive = false;
       toggleDropzoneHoverClass(target, false);
     }
   };
 
-  document.addEventListener('dragenter', onDropzoneDragEnter as EventListener);
-  document.addEventListener('dragleave', onDropzoneDragLeave as EventListener);
+  // listen on the shadow root too, the document only sees its host as the target of events fired inside of it
+  dropzoneRoots.forEach((root) => {
+    root.addEventListener('dragenter', onDropzoneDragEnter as EventListener);
+    root.addEventListener('dragleave', onDropzoneDragLeave as EventListener);
+  });
 
   const onDragOver = (e: DragEvent) => {
     e.preventDefault();
@@ -694,7 +741,7 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
     safely(
       () => {
         if (!droppedOnDropzone && e.clientX !== undefined && e.clientY !== undefined) {
-          const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+          const el = elementFromPoint(container, e.clientX, e.clientY);
           if (el && el.closest && el.closest(dropzoneSelector)) {
             droppedOnDropzone = true;
           }
@@ -829,7 +876,7 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
         createFallbackGhost(draggedEl, clientX, clientY);
         draggedEl.classList.add(dragActiveClass);
         // Disable text selection only after drag intent is confirmed
-        document.body.style.userSelect = 'none';
+        releaseBodyTextSelection ??= lockBodyTextSelection();
         pointerDragCommitted = true;
       }
 
@@ -847,7 +894,7 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
         if (dragGhost) {
           dragGhost.style.display = 'none';
         }
-        const el = fallbackElementFromPoint(clientX, clientY);
+        const el = elementFromPoint(container, clientX, clientY);
         if (dragGhost) {
           dragGhost.style.display = '';
         }
@@ -889,7 +936,7 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
     safely(
       () => {
         if (!droppedOnDropzone) {
-          const el = fallbackElementFromPoint(clientX, clientY);
+          const el = elementFromPoint(container, clientX, clientY);
           if (el?.closest?.(dropzoneSelector)) {
             droppedOnDropzone = true;
           }
@@ -913,8 +960,6 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
       options.onDragEnd(reorderedIds, originalIds);
     }
     resetDragState();
-    // Re-enable text selection after drag completes
-    document.body.style.userSelect = '';
   };
 
   for (const parent of headers) {
@@ -943,8 +988,10 @@ export function setupColumnReorderDrag(options: ColumnReorderDragOption) {
     }
     document.removeEventListener('drag', autoScrollHandler as EventListener);
     cleanupPointerListeners();
-    document.removeEventListener('dragenter', onDropzoneDragEnter as EventListener);
-    document.removeEventListener('dragleave', onDropzoneDragLeave as EventListener);
+    dropzoneRoots.forEach((root) => {
+      root.removeEventListener('dragenter', onDropzoneDragEnter as EventListener);
+      root.removeEventListener('dragleave', onDropzoneDragLeave as EventListener);
+    });
     stopAutoScroll();
     resetDragState();
     headers.forEach((parent) =>
@@ -985,6 +1032,7 @@ export function setupDropzonePillDrag(options: DropzonePillDragOption) {
   let fallbackActive = false;
   let dragStartX: number | null = null;
   let dragStartY: number | null = null;
+  let releaseBodyTextSelection: (() => void) | undefined;
 
   // ── Native pill drag ──────────────────────────────────────────────────────
 
@@ -1017,6 +1065,10 @@ export function setupDropzonePillDrag(options: DropzonePillDragOption) {
   };
 
   const onDragEnd = () => {
+    // a native drag that takes over from the pointer fallback (Firefox on Linux) ends without a mouseup
+    if (dragStartX !== null) {
+      resetPointerDrag();
+    }
     if (draggedPill) {
       const currentPill = draggedPill;
       if (draggingCssClass) {
@@ -1068,7 +1120,7 @@ export function setupDropzonePillDrag(options: DropzonePillDragOption) {
         pill.classList.add(draggingCssClass);
       }
       // Disable text selection during drag
-      document.body.style.userSelect = 'none';
+      releaseBodyTextSelection ??= lockBodyTextSelection();
       if ('touches' in e) {
         document.addEventListener('touchmove', onPointerMove as EventListener, { passive: false });
         document.addEventListener('touchend', onPointerUp as EventListener);
@@ -1100,7 +1152,7 @@ export function setupDropzonePillDrag(options: DropzonePillDragOption) {
       // Now handle the actual drag movement
       if (fallbackActive) {
         e.preventDefault();
-        const target = (document.elementFromPoint(clientX, clientY) as HTMLElement | null)?.closest<HTMLElement>(itemSelector);
+        const target = elementFromPoint(dropzoneElm, clientX, clientY)?.closest<HTMLElement>(itemSelector);
         if (target && target !== draggedPill && dropzoneElm.contains(target)) {
           const rect = target.getBoundingClientRect();
           const insertBefore = isRtl(dropzoneElm) ? clientX > rect.left + rect.width / 2 : clientX < rect.left + rect.width / 2;
@@ -1121,18 +1173,22 @@ export function setupDropzonePillDrag(options: DropzonePillDragOption) {
     document.removeEventListener('touchcancel', onPointerUp as EventListener);
   };
 
-  const onPointerUp = () => {
+  const resetPointerDrag = () => {
     cleanupPointerListeners();
+    dragStartX = null;
+    dragStartY = null;
+    fallbackActive = false;
+    releaseBodyTextSelection?.();
+    releaseBodyTextSelection = undefined;
+  };
+
+  const onPointerUp = () => {
+    resetPointerDrag();
     const currentPill = draggedPill;
     if (currentPill && draggingCssClass) {
       currentPill.classList.remove(draggingCssClass);
     }
     draggedPill = null;
-    dragStartX = null;
-    dragStartY = null;
-    fallbackActive = false;
-    // Re-enable text selection after drag completes
-    document.body.style.userSelect = '';
     if (currentPill) {
       options.onPillDragEnd?.(currentPill);
     }
@@ -1164,7 +1220,7 @@ export function setupDropzonePillDrag(options: DropzonePillDragOption) {
     if (isFfLinux) {
       dropzoneElm.removeEventListener('mousedown', onPointerDown as EventListener);
     }
-    cleanupPointerListeners();
+    resetPointerDrag();
     draggedPill = null;
     dragStartX = null;
     dragStartY = null;
