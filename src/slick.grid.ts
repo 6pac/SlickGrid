@@ -4463,7 +4463,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       return false;
     }
 
-    if (this.currentEditor && !this.getEditorLock().commitCurrentEdit()) {
+    const isRowMoveCell = /move|selectAndMove/.test(this.columns[cell.cell]?.behavior ?? '');
+    if (this.currentEditor && !isRowMoveCell && !this.getEditorLock().commitCurrentEdit()) {
       return false;
     }
 

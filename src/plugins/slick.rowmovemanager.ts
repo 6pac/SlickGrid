@@ -100,8 +100,12 @@ export class SlickRowMoveManager {
       return;
     }
 
-    if (this._options.cancelEditOnDrag && this._grid.getEditorLock().isActive()) {
-      this._grid.getEditorLock().cancelCurrentEdit();
+    if (this._grid.getEditorLock().isActive()) {
+      if (this._options.cancelEditOnDrag) {
+        this._grid.getEditorLock().cancelCurrentEdit();
+      } else if (this.isHandlerColumn(cell.cell)) {
+        this._grid.getEditorLock().commitCurrentEdit();
+      }
     }
 
     if (this._grid.getEditorLock().isActive() || !this.isHandlerColumn(cell.cell)) {
