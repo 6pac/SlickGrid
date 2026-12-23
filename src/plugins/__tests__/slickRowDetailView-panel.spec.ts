@@ -4,11 +4,12 @@ import { SlickDataView } from '../../slick.dataview';
 import { SlickGrid } from '../../slick.grid';
 import { SlickRowDetailView } from '../slick.rowdetailview';
 
-// Overlay lifecycle checks ported from cypress/e2e/quirk-row-detail-overlay.cy.ts, run against a real grid and DataView.
-// Panel placement, line-height and horizontal scroll need a layout engine and stay in Cypress.
-describe('SlickRowDetailView overlay lifecycle', () => {
-  // panelRows: 3 with rowHeight: 25 reserves ceil(3 * 2 * 13 / 25) = 4 padding rows below the parent
-  const PADDING_ROWS = 4;
+// Panel lifecycle checks run against a real grid and DataView. An expanded row is one row whose height grows by
+// the panel height. Panel placement, line-height and horizontal scroll need a layout engine and stay in Cypress
+// (cypress/e2e/quirk-row-detail-panel.cy.ts).
+describe('SlickRowDetailView panel lifecycle', () => {
+  // panelRows: 3 with rowHeight: 25 gives a panel of ceil(3 * 2 * 13 / 25) * 25 = 100px
+  const PANEL_HEIGHT = 100;
 
   let container: HTMLDivElement;
   let grid: SlickGrid<any, Column>;
@@ -65,13 +66,14 @@ describe('SlickRowDetailView overlay lifecycle', () => {
       expect(detail.getExpandedRows()[0]).toBe(dataView.getItemById(1));
     });
 
-    it('removes every padding row of the replacement item on collapseAll', () => {
+    it('restores the base row height of the replacement item on collapseAll', () => {
       createGrid();
       notifyReplacement();
 
       detail.collapseAll();
 
       expect(dataView.getLength()).toBe(30);
+      expect(grid.getRowHeight(dataView.getRowById(1)!)).toBe(25);
     });
 
     it('removes the panel of the replacement item on collapseAll', () => {
@@ -144,9 +146,38 @@ describe('SlickRowDetailView overlay lifecycle', () => {
     });
   });
 
+  describe('expanded row', () => {
+    it('adds no item to the DataView and no flag to the item', () => {
+      createGrid();
+
+      expect(dataView.getLength()).toBe(30);
+      expect(Object.keys(dataView.getItemById(1))).toEqual(['id', 'name']);
+    });
+
+    it('grows the row by the panel height', () => {
+      createGrid();
+
+      expect(grid.getRowHeight(dataView.getRowById(1)!)).toBe(25 + PANEL_HEIGHT);
+    });
+
+    it('mounts the panel inside its own row, right below the cells', () => {
+      createGrid();
+      const panel = panelOf(1)!;
+
+      expect(panel.parentElement!.classList.contains('slick-row-detail-expanded')).toBe(true);
+      expect(panel.style.top).toBe('25px');
+      expect(panel.style.height).toBe(`${PANEL_HEIGHT}px`);
+    });
+
+    it('moves the next row down by the panel height', () => {
+      createGrid();
+
+      expect(grid.getRowTop(dataView.getRowById(2)!)).toBe(2 * 25 + PANEL_HEIGHT);
+    });
+  });
+
   describe('maxRows', () => {
-    // a toggle click expands inside a DataView batch, so the padding rows must be capped before they are inserted
-    // row 2 is used because jsdom has no viewport height, so only the row buffer below row 1's padding is rendered
+    // a toggle click expands inside a DataView batch
     const expandRow2InBatch = () => {
       detail.setOptions({ maxRows: 2 });
       dataView.beginUpdate();
@@ -155,66 +186,64 @@ describe('SlickRowDetailView overlay lifecycle', () => {
       grid.render();
     };
 
-    it('caps the padding size of the item', () => {
-      createGrid();
-      expandRow2InBatch();
-
-      expect(dataView.getItemById(2)._sizePadding).toBe(2);
-    });
-
-    it('inserts only the capped padding rows', () => {
-      createGrid();
-      const baseLength = dataView.getLength(); // 30 items plus the padding rows of row 1
-      expandRow2InBatch();
-
-      expect(dataView.getLength()).toBe(baseLength + 2);
-    });
-
-    it('sizes the panel to the capped padding rows', () => {
+    it('caps the panel height', () => {
       createGrid();
       expandRow2InBatch();
 
       expect(panelOf(2)!.style.height).toBe(`${2 * 25}px`);
     });
 
-    it('removes every padding row on collapse', () => {
+    it('grows the row by the capped panel height only', () => {
       createGrid();
-      const baseLength = dataView.getLength();
       expandRow2InBatch();
 
-      detail.collapseDetailView(dataView.getItemById(2));
-
-      expect(dataView.getLength()).toBe(baseLength);
+      expect(grid.getRowHeight(dataView.getRowById(2)!)).toBe(3 * 25);
+      expect(dataView.getLength()).toBe(30);
     });
 
-    it('leaves no orphan padding row past the cap', () => {
+    it('restores the base row height on collapse', () => {
       createGrid();
       expandRow2InBatch();
 
       detail.collapseDetailView(dataView.getItemById(2));
 
-      expect(dataView.getItemById('2.3')).toBeUndefined();
+      expect(grid.getRowHeight(dataView.getRowById(2)!)).toBe(25);
+    });
+
+    it('removes the panel on collapse', () => {
+      createGrid();
+      expandRow2InBatch();
+
+      detail.collapseDetailView(dataView.getItemById(2));
+      grid.render();
+
+      expect(panelOf(2)).toBeNull();
     });
   });
 
   describe('variable row heights', () => {
-    // the parent row is 60px tall and its second padding row 40px, the other padding rows keep the default 25px
+    // a user rowHeightProvider makes the parent row 60px tall, the plugin adds the panel height on top of it
     const createVariableHeightGrid = () => createGrid({
       enableVariableRowHeight: true,
-      rowHeightProvider: (_grid: any, _row: number, item: any) => ({ 1: 60, '1.2': 40 } as Record<string, number>)[item?.id],
+      rowHeightProvider: (_grid: any, _row: number, item: any) => (item?.id === 1 ? 60 : undefined),
     } as GridOption);
 
-    it('starts the panel below the taller parent row', () => {
+    it('adds the panel height to the height from the user provider', () => {
       createVariableHeightGrid();
-      const parentRow = dataView.getRowById(1)!;
 
-      expect(panelOf(1)!.style.top).toBe(`${grid.getRowTop(parentRow) + 60}px`);
+      expect(grid.getRowHeight(dataView.getRowById(1)!)).toBe(60 + PANEL_HEIGHT);
     });
 
-    it('sizes the panel from the heights of its padding rows', () => {
+    it('starts the panel below the taller cells', () => {
       createVariableHeightGrid();
 
-      expect(panelOf(1)!.style.height).toBe(`${(PADDING_ROWS - 1) * 25 + 40}px`);
+      expect(panelOf(1)!.style.top).toBe('60px');
+    });
+
+    it('keeps the panel height', () => {
+      createVariableHeightGrid();
+
+      expect(panelOf(1)!.style.height).toBe(`${PANEL_HEIGHT}px`);
     });
   });
 });
