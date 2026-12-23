@@ -1,6 +1,7 @@
 import type { Column, CssStyleHash, ExcelCopyBufferOption, ExternalCopyClipCommand, SlickPlugin } from '../models/index.js';
 import type { SlickGrid } from '../slick.grid.js';
-import { SlickEvent as SlickEvent_, type SlickEventData, SlickEventHandler as SlickEventHandler_, SlickRange as SlickRange_, Utils as Utils_ } from '../slick.core.js';
+import { SlickEvent as SlickEvent_, SlickEventHandler as SlickEventHandler_, SlickRange as SlickRange_, Utils as Utils_ } from '../slick.core.js';
+import type { SlickEventData } from '../slick.core.js';
 
 // for (iife) load Slick methods from global Slick object, or use imports for (esm)
 const SlickEvent = IIFE_ONLY ? Slick.Event : SlickEvent_;
@@ -14,9 +15,9 @@ const CLEAR_COPY_SELECTION_DELAY = 2000;
   This manager enables users to copy/paste data from/to an external Spreadsheet application
   such as MS-Excel® or OpenOffice-Spreadsheet.
 
-  The clipboard transport is the asynchronous Clipboard API (navigator.clipboard),
-  which requires a secure context (https or localhost) and, for paste, the browser's
-  clipboard-read permission. The clipboardWriteOverride/clipboardReadOverride options
+  The clipboard transport uses the asynchronous Clipboard API when available, and
+  browser copy/paste events otherwise (including on plain HTTP). The asynchronous
+  API requires a secure context and, for paste, clipboard-read permission. The clipboardWriteOverride/clipboardReadOverride options
   replace the transport for environments where the Clipboard API is unavailable or the
   host application manages the clipboard itself.
 
@@ -54,6 +55,18 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
   protected _onCopyInit?: () => void;
   protected _onCopySuccess?: (rowCount: number) => void;
   protected _options: ExcelCopyBufferOption;
+  protected _clipboardDocument?: Document;
+  protected _onClipboardEvent = (event: ClipboardEvent) => {
+    // Firefox fires these events on the body instead of the focused cell, so fall back to the focused element.
+    // Inputs outside the canvas (header row, footer row, panels) keep the browser behavior.
+    const container = this._grid.getContainerNode();
+    const target = event.composedPath()[0] as Element;
+    const source = container.contains(target) ? target : (container.getRootNode() as Document | ShadowRoot).activeElement;
+    const isGridEvent = container.contains(source) && (!!source?.closest('.grid-canvas') || !source?.matches('input, textarea, select, [contenteditable]'));
+    if (event.clipboardData && isGridEvent) {
+      void this.handleKeyDown(event as unknown as SlickEventData, event.clipboardData);
+    }
+  };
 
   constructor(options: ExcelCopyBufferOption) {
     this._options = options || {};
@@ -66,13 +79,16 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
   init(grid: SlickGrid) {
     this._grid = grid;
     Utils.addSlickEventPubSubWhenDefined(grid.getPubSubService(), this);
-    this._eventHandler.subscribe(this._grid.onKeyDown, this.handleKeyDown.bind(this));
+    this._eventHandler.subscribe(this._grid.onKeyDown, (event) => this.handleKeyDown(event));
 
     // we need a cell selection model
     const cellSelectionModel = grid.getSelectionModel();
     if (!cellSelectionModel) {
       throw new Error('Selection model is mandatory for this plugin. Please set a selection model on the grid before adding this plugin: grid.setSelectionModel(new Slick.CellSelectionModel())');
     }
+    this._clipboardDocument = grid.getContainerNode().ownerDocument;
+    this._clipboardDocument.addEventListener('copy', this._onClipboardEvent);
+    this._clipboardDocument.addEventListener('paste', this._onClipboardEvent);
     // we give focus on the grid when a selection is done on it.
     // without this, if the user selects a range of cell without giving focus on a particular cell, the grid doesn't get the focus and key stroke handles (ctrl+c) don't work
     this._eventHandler.subscribe(cellSelectionModel.onSelectedRangesChanged, () => {
@@ -83,6 +99,8 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
   }
 
   destroy() {
+    this._clipboardDocument?.removeEventListener('copy', this._onClipboardEvent);
+    this._clipboardDocument?.removeEventListener('paste', this._onClipboardEvent);
     this._eventHandler.unsubscribeAll();
   }
 
@@ -350,7 +368,7 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
     }
   }
 
-  protected async handleKeyDown(e: SlickEventData): Promise<boolean | void> {
+  protected async handleKeyDown(e: SlickEventData, clipboardData?: DataTransfer): Promise<boolean | void> {
     try {
       let ranges: SlickRange_[];
       if (!this._grid.getEditorLock().isActive() || this._grid.getOptions().autoEdit) {
@@ -363,7 +381,11 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
           }
         }
 
-        if ((e.key?.toLowerCase() === 'c' || e.key === 'Insert') && (e.ctrlKey || e.metaKey) && !e.shiftKey) {    // CTRL+C or CTRL+INS
+        if (e.type === 'copy' || ((e.key?.toLowerCase() === 'c' || e.key === 'Insert') && (e.ctrlKey || e.metaKey) && !e.shiftKey)) {    // CTRL+C or CTRL+INS
+          const writeText = this._options.clipboardWriteOverride ?? navigator.clipboard?.writeText?.bind(navigator.clipboard);
+          if (clipboardData ? writeText : !writeText) {
+            return;
+          }
           if (typeof this._onCopyInit === 'function') {
             this._onCopyInit.call(this);
           }
@@ -379,7 +401,7 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
             const fromCell = Math.min(...ranges.map((range) => range.fromCell));
             const toRow = Math.max(...ranges.map((range) => range.toRow));
             const toCell = Math.max(...ranges.map((range) => range.toCell));
-            let clipText = '';
+            const fullRows = ranges.every((range) => range.fromCell === 0 && range.toCell >= columns.length - 1);
 
             const clipTextRows: string[] = [];
             if (this._options.includeHeaderWhenCopying) {
@@ -400,6 +422,9 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
             }
 
             for (let i = fromRow; i <= toRow; i++) {
+              if (fullRows && !ranges.some((range) => i >= range.fromRow && i <= range.toRow)) {
+                continue;
+              }
               const clipTextCells: string[] = [];
               const dt = this._grid.getDataItem(i);
               for (let j = fromCell; j <= toCell; j++) {
@@ -417,13 +442,12 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
               }
               clipTextRows.push(clipTextCells.join('\t'));
             }
-            clipText += clipTextRows.join('\r\n') + '\r\n';
+            const clipText = clipTextRows.join('\r\n') + '\r\n';
 
-            const clipboardWriteFn = this._options.clipboardWriteOverride;
-            if (clipboardWriteFn) {
-              await clipboardWriteFn(clipText);
+            if (clipboardData) {
+              clipboardData.setData('text/plain', clipText);
             } else {
-              await navigator.clipboard.writeText(clipText);
+              await writeText?.(clipText);
             }
 
             if (typeof this._onCopySuccess === 'function') {
@@ -437,12 +461,15 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
         }
 
         if (!this._options.readOnlyMode && (
-          (e.key?.toLowerCase() === 'v' && (e.ctrlKey || e.metaKey) && !e.shiftKey)
+          e.type === 'paste' || (e.key?.toLowerCase() === 'v' && (e.ctrlKey || e.metaKey) && !e.shiftKey)
           || (e.key === 'Insert' && e.shiftKey && !e.ctrlKey)
         )) {    // CTRL+V or Shift+INS
+          const readText = this._options.clipboardReadOverride ?? navigator.clipboard?.readText?.bind(navigator.clipboard);
+          if (clipboardData ? readText : !readText) {
+            return;
+          }
           e.preventDefault();
-          const clipboardReadFn = this._options.clipboardReadOverride;
-          const clipText = clipboardReadFn ? await clipboardReadFn() : await navigator.clipboard.readText();
+          const clipText = clipboardData ? clipboardData.getData('text/plain') : await readText?.() ?? '';
           this._decodeTabularData(this._grid, clipText);
           return false;
         }

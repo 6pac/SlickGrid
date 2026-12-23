@@ -34,6 +34,7 @@ const gridStub = {
   destroy: vi.fn(),
   getActiveCell: vi.fn(),
   getActiveCellNode: vi.fn(),
+  getContainerNode: () => document.body,
   getColumns: vi.fn().mockReturnValue([
     { id: 'firstName', field: 'firstName', name: 'First Name' },
     { id: 'lastName', field: 'lastName', name: 'Last Name' },
@@ -126,6 +127,7 @@ describe('CellExternalCopyManager', () => {
     beforeEach(() => {
       vi.spyOn(gridStub, 'getOptions').mockReturnValue(gridOptionsMock);
       Object.defineProperty(globalThis.navigator, 'clipboard', {
+        configurable: true,
         value: {
           readText: vi.fn(() => Promise.resolve('')),
           writeText: vi.fn(() => Promise.resolve()),
@@ -137,6 +139,136 @@ describe('CellExternalCopyManager', () => {
     afterEach(() => {
       plugin.destroy();
       vi.clearAllMocks();
+    });
+
+    it('compacts disjoint full rows but preserves gaps in disjoint cell selections', async () => {
+      vi.spyOn(gridStub, 'getDataItem').mockImplementation((row: number) => ({ firstName: `first${row}`, lastName: `last${row}` }));
+      initPlugin();
+      mockGetSelectionModel.getSelectedRanges.mockReturnValue([new SlickRange(0, 0, 0, 1), new SlickRange(2, 0, 2, 1)]);
+      gridStub.onKeyDown.notify({} as any, new SlickEventData(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true })), gridStub);
+      expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith('first0\tlast0\r\nfirst2\tlast2\r\n');
+
+      mockGetSelectionModel.getSelectedRanges.mockReturnValue([new SlickRange(0, 0, 0, 0), new SlickRange(2, 1, 2, 1)]);
+      gridStub.onKeyDown.notify({} as any, new SlickEventData(new KeyboardEvent('keydown', { key: 'c', ctrlKey: true })), gridStub);
+      expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith('first0\t\r\n\t\r\n\tlast2\r\n');
+    });
+
+    it('uses clipboard events when the asynchronous clipboard API is unavailable', () => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+      vi.spyOn(gridStub, 'getDataItem').mockReturnValue({ firstName: 'Alice', lastName: 'Smith' });
+      mockGetSelectionModel.getSelectedRanges.mockReturnValue([new SlickRange(0, 0, 0, 1)]);
+      initPlugin();
+      const copy = new Event('copy', { bubbles: true, cancelable: true });
+      const clipboardData = { setData: vi.fn(), getData: vi.fn().mockReturnValue('Bob') };
+      Object.defineProperty(copy, 'clipboardData', { value: clipboardData });
+      document.body.dispatchEvent(copy);
+      expect(copy.defaultPrevented).toBe(true);
+      expect(clipboardData.setData).toHaveBeenCalledWith('text/plain', 'Alice\tSmith\r\n');
+
+      const paste = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(paste, 'clipboardData', { value: clipboardData });
+      document.body.dispatchEvent(paste);
+      expect(paste.defaultPrevented).toBe(true);
+      expect(clipboardData.getData).toHaveBeenCalledWith('text/plain');
+    });
+
+    describe('clipboard event ownership when the async Clipboard API is unavailable', () => {
+      let host: HTMLElement;
+      let container: HTMLElement;
+
+      // the parts of a grid that matter here: a header row input and a focusable cell
+      const setupContainer = (root: HTMLElement | ShadowRoot) => {
+        container = document.createElement('div');
+        container.innerHTML =
+          '<div class="slick-headerrow"><input class="filter"></div><div class="grid-canvas"><div class="slick-cell" tabindex="0"></div></div>';
+        root.appendChild(container);
+        vi.spyOn(gridStub, 'getContainerNode').mockReturnValue(container);
+        initPlugin();
+      };
+
+      const dispatchClipboardEvent = (type: 'copy' | 'paste', target: Element) => {
+        const event = new Event(type, { bubbles: true, cancelable: true, composed: true });
+        Object.defineProperty(event, 'clipboardData', { value: { setData: vi.fn(), getData: vi.fn().mockReturnValue('Bob') } });
+        target.dispatchEvent(event);
+        return event;
+      };
+
+      beforeEach(() => {
+        Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+        vi.spyOn(gridStub, 'getDataItem').mockReturnValue({ firstName: 'Alice', lastName: 'Smith' });
+        mockGetSelectionModel.getSelectedRanges.mockReturnValue([new SlickRange(0, 0, 0, 1)]);
+        host = document.createElement('div');
+        document.body.appendChild(host);
+      });
+
+      afterEach(() => {
+        host.remove();
+        vi.mocked(gridStub.getContainerNode).mockRestore();
+      });
+
+      it.each(['copy', 'paste'] as const)('handles a %s event fired on the focused cell', (type) => {
+        setupContainer(host);
+        const cell = container.querySelector<HTMLElement>('.slick-cell')!;
+        cell.focus();
+
+        expect(dispatchClipboardEvent(type, cell).defaultPrevented).toBe(true);
+      });
+
+      // Firefox fires clipboard events on the body even when a cell has the focus
+      it.each(['copy', 'paste'] as const)('handles a %s event fired on the body while a cell has the focus', (type) => {
+        setupContainer(host);
+        container.querySelector<HTMLElement>('.slick-cell')!.focus();
+
+        expect(dispatchClipboardEvent(type, document.body).defaultPrevented).toBe(true);
+      });
+
+      it.each(['copy', 'paste'] as const)('handles a %s event fired on the body while a cell inside a shadow root has the focus', (type) => {
+        setupContainer(host.attachShadow({ mode: 'open' }));
+        container.querySelector<HTMLElement>('.slick-cell')!.focus();
+
+        expect(dispatchClipboardEvent(type, document.body).defaultPrevented).toBe(true);
+      });
+
+      it.each(['copy', 'paste'] as const)('leaves a %s event in a header row input to the browser', (type) => {
+        setupContainer(host);
+        const filter = container.querySelector<HTMLElement>('.filter')!;
+        filter.focus();
+
+        expect(dispatchClipboardEvent(type, filter).defaultPrevented).toBe(false);
+      });
+
+      it.each(['copy', 'paste'] as const)('leaves a %s event alone while the focus is outside the grid', (type) => {
+        setupContainer(host);
+        const outsideInput = document.createElement('input');
+        host.appendChild(outsideInput);
+        outsideInput.focus();
+
+        expect(dispatchClipboardEvent(type, outsideInput).defaultPrevented).toBe(false);
+        expect(dispatchClipboardEvent(type, document.body).defaultPrevented).toBe(false);
+      });
+
+      it('stops handling clipboard events once destroyed', () => {
+        setupContainer(host);
+        const cell = container.querySelector<HTMLElement>('.slick-cell')!;
+        cell.focus();
+        plugin.destroy();
+
+        expect(dispatchClipboardEvent('copy', cell).defaultPrevented).toBe(false);
+        expect(dispatchClipboardEvent('paste', cell).defaultPrevented).toBe(false);
+      });
+    });
+
+    it('leaves browser clipboard events alone when the async Clipboard API is available', () => {
+      initPlugin();
+      const clipboardData = { setData: vi.fn(), getData: vi.fn().mockReturnValue('') };
+      for (const type of ['copy', 'paste']) {
+        const event = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(event, 'clipboardData', { value: clipboardData });
+        document.body.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(false);
+      }
+      expect(clipboardData.setData).not.toHaveBeenCalled();
+      expect(clipboardData.getData).not.toHaveBeenCalled();
     });
 
     it('should throw an error initializing the plugin without a selection model', () =>

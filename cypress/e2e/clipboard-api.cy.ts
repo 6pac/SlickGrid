@@ -5,8 +5,8 @@
  * with navigator.clipboard.writeText; paste reads with navigator.clipboard
  * .readText and decodes the text directly. There is no decoy textarea and no
  * delay option. clipboardWriteOverride / clipboardReadOverride replace the
- * transport (e.g. non-secure contexts); when the Clipboard API is missing and
- * no override is set, the failure surfaces as a console error, never a throw.
+ * transport. When Clipboard API is missing, browser copy/paste events carry
+ * the clipboard data.
  *
  * The spec is SELF-HOSTING (harness served via cy.intercept; no example page)
  * and stubs navigator.clipboard for determinism — the same pattern
@@ -203,20 +203,26 @@ describe('CellExternalCopyManager - Clipboard API transport', { retries: 1 }, ()
     });
   });
 
-  it('should surface an unavailable Clipboard API as a console error, not a throw', () => {
+  it('should use browser copy and paste events when the Clipboard API is unavailable', () => {
     visitHarness('?noclip=1');
     cy.window().then((win: any) => {
       win.selectRange(win.grid, 1, 1, 1, 1);
-      win.pressKey(win.grid, 'c', { ctrlKey: true });
+      const copyData = new win.DataTransfer();
+      const copyEvent = new win.ClipboardEvent('copy', { bubbles: true, cancelable: true, clipboardData: copyData });
+      win.grid.getContainerNode().dispatchEvent(copyEvent);
+      expect(copyEvent.defaultPrevented, 'copy event handled').to.eq(true);
+      expect(copyData.getData('text/plain')).to.eq('A1\r\n');
+
+      const pasteData = new win.DataTransfer();
+      pasteData.setData('text/plain', 'Pasted');
+      const pasteEvent = new win.ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: pasteData });
+      win.grid.getContainerNode().dispatchEvent(pasteEvent);
+      expect(pasteEvent.defaultPrevented, 'paste event handled').to.eq(true);
     });
-    cy.window().its('clipErrors', { timeout: 4000 }).should('eq', 1);
+    cy.get(cellSelector('myGrid', 1, 'l1'), { timeout: 4000 }).should('have.text', 'Pasted');
     cy.window().then((win: any) => {
-      win.pressKey(win.grid, 'v', { ctrlKey: true });
-    });
-    cy.window().its('clipErrors', { timeout: 4000 }).should('eq', 2);
-    cy.window().then((win: any) => {
-      expect(win.grid.getActiveCell(), 'grid still responsive after failures').to.deep.include({ row: 1, cell: 1 });
-      expect(win.getData()[1].a, 'no paste happened').to.eq('A1');
+      expect(win.clipErrors, 'no clipboard API errors').to.eq(0);
+      expect(win.pasteEvents, 'paste event applied').to.eq(1);
     });
   });
 });

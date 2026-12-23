@@ -5,10 +5,10 @@ export interface ExcelCopyBufferOption<T = any> {
   /** defaults to 2000(ms), delay in ms to wait before clearing the selection after a paste action */
   clearCopySelectionDelay?: number;
 
-  /** option to replace the default clipboard write (`navigator.clipboard.writeText`) with a custom function, e.g. for non-secure contexts where the Clipboard API is unavailable */
+  /** option to replace the default clipboard write (`navigator.clipboard.writeText`) with a custom function, e.g. when the host application manages the clipboard. Without it, browser `copy` events are used where the Clipboard API is unavailable */
   clipboardWriteOverride?: (text: string) => void | Promise<void>;
 
-  /** option to replace the default clipboard read (`navigator.clipboard.readText`) with a custom function, e.g. for non-secure contexts where the Clipboard API is unavailable */
+  /** option to replace the default clipboard read (`navigator.clipboard.readText`) with a custom function, e.g. when the host application manages the clipboard. Without it, browser `paste` events are used where the Clipboard API is unavailable */
   clipboardReadOverride?: () => string | Promise<string>;
 
   /** defaults to "copied", sets the css className used for copied cells. */
