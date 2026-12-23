@@ -43,6 +43,8 @@ The buffer is **asymmetric** and follows the scroll direction:
 
 Rendering ahead avoids blank rows during a fast scroll. Keeping only a few rows behind keeps the DOM small.
 
+Columns have a buffer too. The grid renders [`horizontalViewportBuffer`](/reference/grid#opt-horizontalViewportBuffer) viewport widths of extra cells on each side (default `1`), and renders again once most of that buffer is scrolled. On a grid with many visible columns, a smaller value such as `0.5` keeps fewer cells in the DOM, but renders more often during a horizontal scroll. Pinned columns are always rendered.
+
 ::: warning maxRowBuffer has no effect
 [`maxRowBuffer`](/reference/grid#opt-maxRowBuffer) is still declared as a grid option, but the current render code does not read it. Setting it does nothing. Tune the buffer with `minRowBuffer` only.
 :::
