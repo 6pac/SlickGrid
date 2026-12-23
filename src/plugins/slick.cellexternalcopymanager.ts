@@ -55,9 +55,15 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
   protected _onCopyInit?: () => void;
   protected _onCopySuccess?: (rowCount: number) => void;
   protected _options: ExcelCopyBufferOption;
-  protected _clipboardContainer?: HTMLElement;
+  protected _clipboardDocument?: Document;
   protected _onClipboardEvent = (event: ClipboardEvent) => {
-    if (event.clipboardData) {
+    // Firefox fires these events on the body instead of the focused cell, so fall back to the focused element.
+    // Inputs outside the canvas (header row, footer row, panels) keep the browser behavior.
+    const container = this._grid.getContainerNode();
+    const target = event.composedPath()[0] as Element;
+    const source = container.contains(target) ? target : (container.getRootNode() as Document | ShadowRoot).activeElement;
+    const isGridEvent = container.contains(source) && (!!source?.closest('.grid-canvas') || !source?.matches('input, textarea, select, [contenteditable]'));
+    if (event.clipboardData && isGridEvent) {
       void this.handleKeyDown(event as unknown as SlickEventData, event.clipboardData);
     }
   };
@@ -80,9 +86,9 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
     if (!cellSelectionModel) {
       throw new Error('Selection model is mandatory for this plugin. Please set a selection model on the grid before adding this plugin: grid.setSelectionModel(new Slick.CellSelectionModel())');
     }
-    this._clipboardContainer = grid.getContainerNode();
-    this._clipboardContainer.addEventListener('copy', this._onClipboardEvent);
-    this._clipboardContainer.addEventListener('paste', this._onClipboardEvent);
+    this._clipboardDocument = grid.getContainerNode().ownerDocument;
+    this._clipboardDocument.addEventListener('copy', this._onClipboardEvent);
+    this._clipboardDocument.addEventListener('paste', this._onClipboardEvent);
     // we give focus on the grid when a selection is done on it.
     // without this, if the user selects a range of cell without giving focus on a particular cell, the grid doesn't get the focus and key stroke handles (ctrl+c) don't work
     this._eventHandler.subscribe(cellSelectionModel.onSelectedRangesChanged, () => {
@@ -93,8 +99,8 @@ export class SlickCellExternalCopyManager implements SlickPlugin {
   }
 
   destroy() {
-    this._clipboardContainer?.removeEventListener('copy', this._onClipboardEvent);
-    this._clipboardContainer?.removeEventListener('paste', this._onClipboardEvent);
+    this._clipboardDocument?.removeEventListener('copy', this._onClipboardEvent);
+    this._clipboardDocument?.removeEventListener('paste', this._onClipboardEvent);
     this._eventHandler.unsubscribeAll();
   }
 
