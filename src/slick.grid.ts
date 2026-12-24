@@ -5011,8 +5011,6 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       // v11 uses one live content root for both pinned and center columns.
       this._headerRoot.style.left = '';
       this._contentRoot.style.left = '';
-      Utils.width(this._headerRoot, '100%');
-      Utils.width(this._contentRoot, '100%');
       Utils.width(this._headerRowScrollerL, '100%');
       Utils.width(this._headerRowL, this.canvasWidth);
 
@@ -6131,7 +6129,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       }
     } else {
       const style = getComputedStyle(this._container);
-      const containerBoxH = style.boxSizing !== 'content-box' ? this.getVBoxDelta(this._container) : 0;
+      const containerBorderH = style.boxSizing !== 'content-box' ? Utils.toFloat(style.borderTopWidth) + Utils.toFloat(style.borderBottomWidth) : 0;
       const topHeaderH =
         this._options.createTopHeaderPanel && this._options.showTopHeaderPanel
           ? this._options.topHeaderPanelHeight! + this.getVBoxDelta(this._topHeaderPanelScroller)
@@ -6154,7 +6152,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         this.headerRowH -
         columnNamesH -
         this.footerRowH -
-        containerBoxH;
+        containerBorderH;
     }
 
     this.numVisibleRows = Math.ceil(this.viewportH / this._options.rowHeight!);
@@ -6263,6 +6261,15 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         topHeightOffset =
           (this._options.showHeaderRow ? this._options.headerRowHeight! : 0) +
           (this._options.showPreHeaderPanel ? this._options.preHeaderPanelHeight! : 0);
+      }
+      const containerStyle = getComputedStyle(this._container);
+      const paddingX = Utils.toFloat(containerStyle.paddingLeft) + Utils.toFloat(containerStyle.paddingRight);
+      const isAbsolute = (root: HTMLElement) => getComputedStyle(root).position === 'absolute';
+      [this._headerRoot, this._contentRoot].forEach((root) => {
+        Utils.width(root, paddingX && isAbsolute(root) ? `calc(100% - ${paddingX}px)` : '100%');
+      });
+      if (isAbsolute(this._contentRoot)) {
+        topHeightOffset += Utils.toFloat(containerStyle.paddingTop);
       }
       // A sticky header root stays in the normal flow, so the content root must not be offset below it.
       Utils.setStyleSize(this._contentRoot, 'top', isStickyHeader ? 0 : topHeightOffset);
