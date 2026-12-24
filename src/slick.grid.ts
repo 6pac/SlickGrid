@@ -87,6 +87,7 @@ import type {
   RowDockingLayout,
   ResizableOption,
   ElementPosition,
+  WidthBehaviourValue,
 } from './models/index.js';
 import {
   type BasePubSub,
@@ -96,6 +97,7 @@ import {
   GridAutosizeColsMode as GridAutosizeColsMode_,
   RowSelectionMode as RowSelectionMode_,
   ValueFilterMode as ValueFilterMode_,
+  WidthBehaviour as WidthBehaviour_,
   WidthEvalMode as WidthEvalMode_,
   GlobalEditorLock as GlobalEditorLock_,
   preClickClassName as preClickClassName_,
@@ -124,6 +126,7 @@ const ColAutosizeMode = IIFE_ONLY ? Slick.ColAutosizeMode : ColAutosizeMode_;
 const GridAutosizeColsMode = IIFE_ONLY ? Slick.GridAutosizeColsMode : GridAutosizeColsMode_;
 const RowSelectionMode = IIFE_ONLY ? Slick.RowSelectionMode : RowSelectionMode_;
 const ValueFilterMode = IIFE_ONLY ? Slick.ValueFilterMode : ValueFilterMode_;
+const WidthBehaviour = IIFE_ONLY ? Slick.WidthBehaviour : WidthBehaviour_;
 const WidthEvalMode = IIFE_ONLY ? Slick.WidthEvalMode : WidthEvalMode_;
 
 const SlickEvent = IIFE_ONLY ? Slick.Event : SlickEvent_;
@@ -369,6 +372,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     autosizeColsMode: GridAutosizeColsMode.LegacyOff,
     autosizeColPaddingPx: 4,
     autosizeTextAvgToMWidthRatio: 0.75,
+    autosizeTrimOutliers: false,
     colAutosizeTreatAsLockedBelowWidth: 100,
     docking: {
       maxColumnViewportWidthPercent: 60,
@@ -2792,8 +2796,11 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     const dl = this.getDataLength(); // getDataItem();
     const isoDateRegExp = new RegExp(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z/);
 
-    // ContentIntelligent takes settings from column data type
-    if (autoSize.autosizeMode === ColAutosizeMode.ContentIntelligent) {
+    // ContentIntelligent takes settings from column data type, unless the formatter always returns the same width
+    const widthBehaviour = this.getFormatterWidthBehaviour(columnDef);
+    const isFixedWidth = widthBehaviour === WidthBehaviour.FixedAll || widthBehaviour === WidthBehaviour.FixedNonEmpty;
+    if (autoSize.autosizeMode === ColAutosizeMode.ContentIntelligent && !isFixedWidth) {
+      const isRandomWidth = widthBehaviour === WidthBehaviour.Random;
       // default to column colDataTypeOf (can be used if initially there are no data rows)
       let colDataTypeOf = autoSize.colDataTypeOf;
       let colDataItem: any;
@@ -2816,10 +2823,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         autoSize.colValueArray = [true, false];
       }
       if (colDataTypeOf === 'number') {
-        autoSize.valueFilterMode = ValueFilterMode.GetGreatestAndSub;
+        autoSize.valueFilterMode = isRandomWidth ? ValueFilterMode.DeDuplicate : ValueFilterMode.GetGreatestAndSub;
       }
       if (colDataTypeOf === 'string') {
-        autoSize.valueFilterMode = ValueFilterMode.GetLongestText;
+        autoSize.valueFilterMode = isRandomWidth ? ValueFilterMode.DeDuplicate : ValueFilterMode.GetLongestText;
         autoSize.allowAddlPercent = 5;
       }
       if (colDataTypeOf === 'date') {
@@ -2851,6 +2858,51 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     autoSize.widthPx = colWidth;
   }
 
+  /** Returns the `WidthBehaviour` declared by the formatter that is used to measure the column, or undefined when it doesn't declare any. */
+  protected getFormatterWidthBehaviour(columnDef: C): WidthBehaviourValue | undefined {
+    return ((columnDef.formatterOverride || columnDef.formatter) as Formatter | undefined)?.WidthBehaviour;
+  }
+
+  /** Returns the index of the first selected row that has a value in the column, or the first selected row when they are all empty. */
+  protected getFirstNonEmptyRow(rowInfo: RowInfo): number {
+    for (let i = rowInfo.startIndex; i <= rowInfo.endIndex; i++) {
+      if ((rowInfo.getRowVal(i) ?? '') !== '') {
+        return i;
+      }
+    }
+    return rowInfo.startIndex;
+  }
+
+  /**
+   * Finds the longest text of the selected rows. With the `autosizeTrimOutliers` option, the longest 5% of the texts are ignored
+   * when the longest one is more than 5% longer than the rest. Empty values don't count, or a sparse column would look like it is all outliers.
+   */
+  protected getLongestTextRow(rowInfo: RowInfo): { maxLen: number; maxIndex: number } {
+    const trimOutliers = this._options.autosizeTrimOutliers;
+    const lengths: number[] = [];
+    const indexByLength = new Map<number, number>();
+    let maxLen = 0;
+    let maxIndex = rowInfo.startIndex;
+    for (let i = rowInfo.startIndex; i <= rowInfo.endIndex; i++) {
+      const len = (rowInfo.getRowVal(i) || '').length;
+      if (len > maxLen) { maxLen = len; maxIndex = i; }
+      if (trimOutliers && len > 0) {
+        lengths.push(len);
+        if (!indexByLength.has(len)) { indexByLength.set(len, i); }
+      }
+    }
+
+    if (lengths.length > 0) {
+      lengths.sort((a, b) => b - a);
+      const percentileLen = lengths[Math.floor(lengths.length / 20)];
+      if ((maxLen - percentileLen) / maxLen > 0.05) {
+        maxLen = percentileLen;
+        maxIndex = indexByLength.get(percentileLen)!;
+      }
+    }
+    return { maxLen, maxIndex };
+  }
+
   /**
    * Determines the width needed to render a column’s content. It first measures the header width (if not ignored)
    * and uses it as a baseline. If an explicit colValueArray is provided, it measures that; otherwise, it creates
@@ -2875,7 +2927,6 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     // get header width, if we are taking notice of it
     let i: number;
     let tempVal: any;
-    let maxLen = 0;
     let maxColWidth = 0;
     autoSize.headerWidthPx = 0;
 
@@ -2919,14 +2970,23 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     rowInfo.valueArr = null;
     rowInfo.getRowVal = (j: number) => this.getCellValue(j, columnDef.field as string);
 
-    const rowSelectionMode = (isInit ? autoSize.rowSelectionModeOnInit : undefined) || autoSize.rowSelectionMode;
+    let rowSelectionMode = (isInit ? autoSize.rowSelectionModeOnInit : undefined) || autoSize.rowSelectionMode;
+    let valueFilterMode = autoSize.valueFilterMode;
+
+    // one cell is enough when the formatter always returns the same width
+    const widthBehaviour = autoSize.autosizeMode === ColAutosizeMode.ContentIntelligent ? this.getFormatterWidthBehaviour(columnDef) : undefined;
+    if (widthBehaviour === WidthBehaviour.FixedAll || widthBehaviour === WidthBehaviour.FixedNonEmpty) {
+      rowSelectionMode = widthBehaviour === WidthBehaviour.FixedAll ? RowSelectionMode.FirstRow : RowSelectionMode.FirstNonEmptyRow;
+      valueFilterMode = ValueFilterMode.None;
+    }
 
     if (rowSelectionMode === RowSelectionMode.FirstRow) { rowInfo.endIndex = 0; }
     if (rowSelectionMode === RowSelectionMode.LastRow) { rowInfo.endIndex = rowInfo.startIndex = rowInfo.rowCount - 1; }
     if (rowSelectionMode === RowSelectionMode.FirstNRows) { rowInfo.endIndex = Math.min(autoSize.rowSelectionCount || 0, rowInfo.rowCount) - 1; }
+    if (rowSelectionMode === RowSelectionMode.FirstNonEmptyRow) { rowInfo.startIndex = rowInfo.endIndex = this.getFirstNonEmptyRow(rowInfo); }
 
     // now use valueFilterMode to further filter selected rows
-    if (autoSize.valueFilterMode === ValueFilterMode.DeDuplicate) {
+    if (valueFilterMode === ValueFilterMode.DeDuplicate) {
       const rowsDict: Record<string, number> = Object.create(null);
       for (i = rowInfo.startIndex; i <= rowInfo.endIndex; i++) {
         tempVal = rowInfo.getRowVal(i);
@@ -2934,13 +2994,14 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
           rowsDict[tempVal] = i;
         }
       }
-      rowInfo.valueArr = Object.keys(rowsDict);
-      rowInfo.rowIndexArr = rowInfo.valueArr.map((v) => rowsDict[v]);
+      // the formatter must get the real values, not the text that they were compared by
+      rowInfo.rowIndexArr = Object.keys(rowsDict).map((v) => rowsDict[v]);
+      rowInfo.valueArr = rowInfo.rowIndexArr.map((row) => rowInfo.getRowVal(row));
       rowInfo.startIndex = 0;
       rowInfo.endIndex = rowInfo.valueArr.length - 1;
     }
 
-    if (autoSize.valueFilterMode === ValueFilterMode.GetGreatestAndSub) {
+    if (valueFilterMode === ValueFilterMode.GetGreatestAndSub) {
       // get greatest abs value in data
       let maxVal;
       let maxAbsVal = -1;
@@ -2961,13 +3022,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       rowInfo.startIndex = rowInfo.endIndex = 0;
     }
 
-    if (autoSize.valueFilterMode === ValueFilterMode.GetLongestTextAndSub) {
-      // get greatest abs value in data
-      let maxIndex = rowInfo.startIndex;
-      for (i = rowInfo.startIndex; i <= rowInfo.endIndex; i++) {
-        tempVal = rowInfo.getRowVal(i);
-        if ((tempVal || '').length > maxLen) { maxLen = tempVal.length; maxIndex = i; }
-      }
+    if (valueFilterMode === ValueFilterMode.GetLongestTextAndSub) {
+      const { maxLen, maxIndex } = this.getLongestTextRow(rowInfo);
       // now substitute a 'm' for all characters
       tempVal = Array(maxLen + 1).join('m');
       widthAdjustRatio = this._options.autosizeTextAvgToMWidthRatio || 0;
@@ -2978,14 +3034,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       rowInfo.startIndex = rowInfo.endIndex = 0;
     }
 
-    if (autoSize.valueFilterMode === ValueFilterMode.GetLongestText) {
-      // get greatest abs value in data
-      maxLen = 0; let maxIndex = rowInfo.startIndex;
-      for (i = rowInfo.startIndex; i <= rowInfo.endIndex; i++) {
-        tempVal = rowInfo.getRowVal(i);
-        if ((tempVal || '').length > maxLen) { maxLen = tempVal.length; maxIndex = i; }
-      }
-      // now substitute a 'c' for all characters
+    if (valueFilterMode === ValueFilterMode.GetLongestText) {
+      const { maxLen, maxIndex } = this.getLongestTextRow(rowInfo);
       tempVal = rowInfo.getRowVal(maxIndex);
       rowInfo.maxLen = maxLen;
       rowInfo.valueArr = [tempVal];

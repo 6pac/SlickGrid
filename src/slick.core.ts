@@ -1971,7 +1971,8 @@ const SlickCore = {
     FirstRow: 'FS1',
     FirstNRows: 'FSN',
     AllRows: 'ALL',
-    LastRow: 'LS1'
+    LastRow: 'LS1',
+    FirstNonEmptyRow: 'F1N'
   } as const,
 
   'CellSelectionMode': {
@@ -1991,13 +1992,25 @@ const SlickCore = {
     Auto: 'AUTO',
     TextOnly: 'CANV',
     HTML: 'HTML'
+  } as const,
+
+  /** How the width of a formatter's output relates to the cell value, set as a `WidthBehaviour` property on the formatter. */
+  WidthBehaviour: {
+    /** every cell has the same width */
+    FixedAll: 'FIXALL',
+    /** every cell has the same width, except for the cells without a value */
+    FixedNonEmpty: 'FIXNE',
+    /** a longer value gives a wider cell */
+    Proportional: 'PROP',
+    /** the width does not depend on the length of the value */
+    Random: 'RAND'
   } as const
 };
 
 export const {
   EditorLock, Event, EventData, EventHandler, Group, GroupTotals, NonDataRow, Range, CopyRange, DragExtendHandle,
   RegexSanitizer, GlobalEditorLock, keyCode, preClickClassName, GridAutosizeColsMode, ColAutosizeMode,
-  RowSelectionMode, CellSelectionMode, ValueFilterMode, WidthEvalMode
+  RowSelectionMode, CellSelectionMode, ValueFilterMode, WidthEvalMode, WidthBehaviour
 } = SlickCore;
 
 // also add to global object when exist

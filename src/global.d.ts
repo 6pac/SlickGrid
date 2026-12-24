@@ -18,6 +18,7 @@ import type {
   Utils,
   SelectionUtils,
   ValueFilterMode,
+  WidthBehaviour,
   WidthEvalMode,
 } from './slick.core.js';
 import type { SlickDataView } from './slick.dataview.js';
@@ -128,6 +129,7 @@ declare global {
     Utils: typeof Utils,
     SelectionUtils: typeof SelectionUtils,
     ValueFilterMode: typeof ValueFilterMode,
+    WidthBehaviour: typeof WidthBehaviour,
     WidthEvalMode: typeof WidthEvalMode,
   };
 }

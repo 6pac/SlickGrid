@@ -114,6 +114,12 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
   /** defaults to 0.75, autosize text average to minimum width ratio */
   autosizeTextAvgToMWidthRatio?: number;
 
+  /**
+   * defaults to false, when autosizing a column to its longest text, ignore the longest 5% of the values if they are much longer than the others.
+   * It prevents a few long values from widening the whole column.
+   */
+  autosizeTrimOutliers?: boolean;
+
   /** CSS class name used to simulate cell flashing */
   cellFlashingCssClass?: string;
 

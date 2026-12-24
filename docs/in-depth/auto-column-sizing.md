@@ -73,6 +73,7 @@ These options control the viewport behaviour plus global scaling and padding. Pa
 | [`autosizeColsMode`](/reference/grid#opt-autosizeColsMode) | `LegacyOff` | The grid mode. A [`GridAutosizeColsMode`](#gridautosizecolsmode) value. |
 | [`autosizeColPaddingPx`](/reference/grid#opt-autosizeColPaddingPx) | `4` | Extra pixels added to each measured column width. |
 | [`autosizeTextAvgToMWidthRatio`](/reference/grid#opt-autosizeTextAvgToMWidthRatio) | `0.75` | Multiplier that turns a string of `m` characters into an estimated average text width. Used by `GetLongestTextAndSub`. |
+| [`autosizeTrimOutliers`](/reference/grid#opt-autosizeTrimOutliers) | `false` | Ignore a few much longer texts when sizing a column to its longest text. |
 | [`colAutosizeTreatAsLockedBelowWidth`](/reference/grid#opt-colAutosizeTreatAsLockedBelowWidth) | `100` | Width (px) below which a small column is left at its natural size instead of being scaled to fill the viewport. |
 | [`viewportSwitchToScrollModeWidthPercent`](/reference/grid#opt-viewportSwitchToScrollModeWidthPercent) | `undefined` | In `FitColsToViewport`, the point at which the grid gives up shrinking and shows a scrollbar. |
 | [`viewportMinWidthPx`](/reference/grid#opt-viewportMinWidthPx) | `undefined` | In `FitViewportToCols`, the minimum viewport width. |
@@ -81,6 +82,7 @@ These options control the viewport behaviour plus global scaling and padding. Pa
 
 Notes on the less obvious ones:
 
+- **`autosizeTrimOutliers`.** One long value can make a whole column much wider than the rest of its data needs. With this option, the `GetLongestText` and `GetLongestTextAndSub` filters ignore the longest 5% of the sampled texts, but only when the longest text is more than 5% longer than what remains. The ignored cells are cut off with an ellipsis. Empty values don't count. It needs at least 20 values to ignore one, and it never applies to a `colValueArray`.
 - **`viewportSwitchToScrollModeWidthPercent`.** In `FitColsToViewport`, columns wider than the viewport shrink to fit. Past a point, shrinking makes them unreadable. A value of `120` means: if the columns add up to more than 120% of the viewport, stop shrinking and show a horizontal scrollbar instead.
 - **`viewportMinWidthPx` / `viewportMaxWidthPx`.** In `FitViewportToCols`, the grid grows or shrinks its own element to match the columns. These set the limits. If a limit is crossed, the grid clamps to it and falls back to `FitColsToViewport`.
 - **`colAutosizeTreatAsLockedBelowWidth`.** A small column such as a row index or a checkbox is left alone rather than stretched. The grid treats a column as locked when its header text is not ignored, it is not a `sizeToRemaining` column, its content is no wider than its header, and its width is under this threshold.
@@ -183,6 +185,7 @@ Which rows to sample when measuring a column.
 | `FirstNRows` | *Default.* The first `rowSelectionCount` rows (default 200). |
 | `AllRows` | Every row. Most accurate, slowest. |
 | `LastRow` | The last row only. Good when data is sorted ascending. |
+| `FirstNonEmptyRow` | The first row that has a value in this column. Good when every value takes the same width but some are missing. |
 
 ### ValueFilterMode
 
@@ -205,6 +208,24 @@ How a value's width is measured.
 | `Auto` | *Default.* Use canvas when the column has no formatter, or a formatter marked text-only. Otherwise use the DOM. |
 | `TextOnly` | Use the canvas to measure text. Fast, but text only. Do not use with a formatter that returns HTML. |
 | `HTML` | Write the formatter result into a test cell and measure it. Handles HTML content. Slower, because it can cause reflows. |
+
+### WidthBehaviour
+
+A formatter can declare how the width of its output relates to the cell value. `ContentIntelligent` then knows which cells to measure. Set it as a property of the formatter function:
+
+```ts
+const editButtonFormatter: Formatter = (_row, _cell, value) => value ? '<button>Edit</button>' : '';
+editButtonFormatter.WidthBehaviour = WidthBehaviour.FixedNonEmpty;
+```
+
+| Value | Behaviour |
+| --- | --- |
+| `FixedAll` | Every cell has the same width, such as an icon. Measures the first row only. |
+| `FixedNonEmpty` | Every cell has the same width, except the empty ones, such as a link with a fixed label. Measures the first row that has a value. |
+| `Proportional` | A longer value gives a wider cell. The same as not declaring anything: the data type decides. |
+| `Random` | The width does not depend on the length of the value, such as a code shown as a description. Measures each different number or text among the sampled rows. |
+
+The fixed behaviours replace the column's own `rowSelectionMode` and `valueFilterMode`. A `colValueArray` still comes first, and the other column modes ignore the declaration. If the column has a `formatterOverride`, its declaration is used instead of the formatter's.
 
 ## Worked example: strategy per column
 
@@ -265,7 +286,7 @@ The principle: when you already know the widest value a column can hold, pass it
 **Phase 1 — measure each column.** For every column:
 
 1. If the mode is `Locked` or `Guide`, keep `width` and stop.
-2. If the mode is `ContentIntelligent`, detect the data type and apply the default settings for it.
+2. If the mode is `ContentIntelligent`, use the formatter's [`WidthBehaviour`](#widthbehaviour) if it declares one, then detect the data type and apply the default settings for it.
 3. Measure the content:
    - Start from the header width, unless `ignoreHeaderText` is set.
    - If `colValueArray` is set, measure that array and skip the row logic.
@@ -336,5 +357,5 @@ To re-fit automatically when the grid container resizes, use the **Resizer plugi
 - Grid methods: [`autosizeColumns()`](/reference/grid#m-autosizeColumns), [`autosizeColumn()`](/reference/grid#m-autosizeColumn), [`reRenderColumns()`](/reference/grid#m-reRenderColumns)
 - Grid event: [`onAutosizeColumns`](/reference/grid#evt-onAutosizeColumns)
 - Column property: [`autoSize`](/reference/column#col-autoSize)
-- Enums: [`GridAutosizeColsMode`, `ColAutosizeMode`, `RowSelectionMode`, `ValueFilterMode`, `WidthEvalMode`](/reference/core)
+- Enums: [`GridAutosizeColsMode`, `ColAutosizeMode`, `RowSelectionMode`, `ValueFilterMode`, `WidthEvalMode`, `WidthBehaviour`](/reference/core)
 - Related chapters: [Formatters](/in-depth/formatters), [Providing data to the grid](/in-depth/providing-data), [Plugins](/in-depth/plugins)
