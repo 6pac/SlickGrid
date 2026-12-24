@@ -369,6 +369,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     autosizeColsMode: GridAutosizeColsMode.LegacyOff,
     autosizeColPaddingPx: 4,
     autosizeTextAvgToMWidthRatio: 0.75,
+    autoSizeGridToColumns: false,
     colAutosizeTreatAsLockedBelowWidth: 100,
     docking: {
       maxColumnViewportWidthPercent: 60,
@@ -993,6 +994,9 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     if (!this.initialized) {
       this.initialized = true;
 
+      if (this._options.autoSizeGridToColumns) {
+        this.sizeContainerToColumns();
+      }
       this.getViewportWidth();
       this.getViewportHeight();
       this.refreshDockingLayout();
@@ -4893,6 +4897,28 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       this._activeViewportNode ||
       this._viewportNode;
     return this._activeViewportNode;
+  }
+
+  /**
+   * Get the total width of the visible columns in pixel, whatever the width of the viewport is.
+   *
+   * @param {boolean} [includeScrollbar] - also add the width of a vertical scrollbar, whether the grid currently shows one or not. Defaults to false.
+   * @returns {number} - the total width in pixel
+   */
+  getColumnTotalWidth(includeScrollbar = false): number {
+    const columnsWidth = this.getVisibleColumns().reduce((total, column) => total + (column.width || 0), 0);
+    return columnsWidth + (includeScrollbar ? this.scrollbarDimensions?.width || 0 : 0);
+  }
+
+  /** Sets the width of the grid container so that its columns fit exactly, with room for a vertical scrollbar unless the grid grows with its rows (`autoHeight`). */
+  protected sizeContainerToColumns(): void {
+    let width = this.getColumnTotalWidth(!this._options.autoHeight);
+    const style = getComputedStyle(this._container);
+    if (style.boxSizing === 'border-box') {
+      // the CSS width then includes the padding and the border
+      [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth].forEach((size) => (width += parseFloat(size) || 0));
+    }
+    Utils.width(this._container, width);
   }
 
   /** Get the headers width in pixel

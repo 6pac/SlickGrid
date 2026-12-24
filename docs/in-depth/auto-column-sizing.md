@@ -77,6 +77,7 @@ These options control the viewport behaviour plus global scaling and padding. Pa
 | [`viewportSwitchToScrollModeWidthPercent`](/reference/grid#opt-viewportSwitchToScrollModeWidthPercent) | `undefined` | In `FitColsToViewport`, the point at which the grid gives up shrinking and shows a scrollbar. |
 | [`viewportMinWidthPx`](/reference/grid#opt-viewportMinWidthPx) | `undefined` | In `FitViewportToCols`, the minimum viewport width. |
 | [`viewportMaxWidthPx`](/reference/grid#opt-viewportMaxWidthPx) | `undefined` | In `FitViewportToCols`, the maximum viewport width. |
+| [`autoSizeGridToColumns`](/reference/grid#opt-autoSizeGridToColumns) | `false` | Size the grid element to the current column widths at init. See [Sizing the grid to its columns](#sizing-the-grid-to-its-columns). |
 | [`forceFitColumns`](/reference/grid#opt-forceFitColumns) | `false` | Legacy shortcut. If `true`, sets `autosizeColsMode` to `LegacyForceFit` at startup. |
 
 Notes on the less obvious ones:
@@ -289,6 +290,23 @@ The principle: when you already know the widest value a column can hold, pass it
 Finally the grid applies the header widths and re-renders. It fires [`onAutosizeColumns`](/reference/grid#evt-onAutosizeColumns) with the updated columns.
 
 To size one column instead of all, call [`autosizeColumn(indexOrId)`](/reference/grid#m-autosizeColumn). It runs phase 1 for that column and applies the result.
+
+## Sizing the grid to its columns
+
+Set the grid option [`autoSizeGridToColumns`](/reference/grid#opt-autoSizeGridToColumns) when you already know the column widths and want the grid to be exactly as wide as they are. This suits a small edit grid or a dropdown. When the grid is initialized, it sets the width of its own element to the total width of the visible columns, plus a vertical scrollbar. With `autoHeight`, it leaves out the scrollbar.
+
+It differs from `FitViewportToCols`: it doesn't measure any content or change a column's width, and it works in every `autosizeColsMode`, including `None`.
+
+It runs once. To follow later changes, such as a resized or hidden column, set the width yourself with [`getColumnTotalWidth()`](/reference/grid#m-getColumnTotalWidth):
+
+```ts
+grid.onColumnsResized.subscribe(() => {
+  container.style.width = `${grid.getColumnTotalWidth(true)}px`;
+  grid.resizeCanvas();
+});
+```
+
+Pass `true` to include the width of a vertical scrollbar. If the element has a border or padding and uses `box-sizing: border-box`, add those to the width too. The option does this for you.
 
 ## Legacy force-fit
 
