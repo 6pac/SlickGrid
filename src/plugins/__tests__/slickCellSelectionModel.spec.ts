@@ -67,6 +67,7 @@ const gridStub = {
   getActiveCell: vi.fn(),
   getActiveCanvasNode: vi.fn(),
   getCanvasNode: vi.fn(),
+  getCellSelectTriggerType: vi.fn(),
   getCellFromEvent: vi.fn(),
   getCellFromPoint: vi.fn(),
   getCellNodeBox: vi.fn(),

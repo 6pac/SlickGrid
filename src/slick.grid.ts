@@ -3,6 +3,7 @@ import type {
   AutoSize,
   GridAutosizeColsModeValue,
   CellPosition,
+  CellSelectTrigger,
   CellViewportRange,
   Column,
   ColumnMetadata,
@@ -101,6 +102,7 @@ import {
   preClickClassName as preClickClassName_,
   RowPositionIndexer as RowPositionIndexer_,
   CellSelectionMode as CellSelectionMode_,
+  CellSelectTriggerType as CellSelectTriggerType_,
   type SlickEditorLock,
   SlickEvent as SlickEvent_,
   SlickEventData as SlickEventData_,
@@ -132,6 +134,7 @@ const GlobalEditorLock = IIFE_ONLY ? Slick.GlobalEditorLock : GlobalEditorLock_;
 const preClickClassName = IIFE_ONLY ? Slick.preClickClassName : preClickClassName_;
 const SlickRange = IIFE_ONLY ? Slick.Range : SlickRange_;
 const CellSelectionMode = IIFE_ONLY ? Slick.CellSelectionMode : CellSelectionMode_;
+const CellSelectTriggerType = IIFE_ONLY ? Slick.CellSelectTriggerType : CellSelectTriggerType_;
 const Utils = IIFE_ONLY ? Slick.Utils : Utils_;
 const SelectionUtils = IIFE_ONLY ? Slick.SelectionUtils : SelectionUtils_;
 
@@ -540,6 +543,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected selectionRightCell!: number;
 
   protected selectionModel?: SelectionModel;
+  protected cellSelectTriggerType?: CellSelectTrigger;
+  protected cellDragActive = false;
   protected selectedRangesChangedHandler = this.handleSelectedRangesChanged.bind(this); // same reference to unsubscribe from a replaced selection model
   protected selectedRows: number[] = [];
   protected selectedRanges: SlickRange_[] = [];
@@ -1054,7 +1059,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       }
 
       this._bindingEventService.bind(this._headerScroller, 'contextmenu', this.handleHeaderContextMenu.bind(this) as EventListener);
-      this._bindingEventService.bind(this._headerScroller, 'click', this.handleHeaderClick.bind(this) as EventListener);
+      this._bindingEventService.bind(this._headerScroller, 'click', this.withCellSelectTrigger(CellSelectTriggerType.Click, this.handleHeaderClick) as EventListener);
       this._bindingEventService.bind(this._headerRowScrollerL, 'scroll', this.handleHeaderRowScroll.bind(this) as EventListener);
 
       if (this._options.createFooterRow) {
@@ -1077,12 +1082,12 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         this._bindingEventService.bind(this._preHeaderPanelScroller, 'click', this.handlePreHeaderClick.bind(this) as EventListener);
       }
 
-      this._bindingEventService.bind(this._focusSink, 'keydown', this.handleKeyDown.bind(this) as EventListener);
-      this._bindingEventService.bind(this._focusSink2, 'keydown', this.handleKeyDown.bind(this) as EventListener);
+      this._bindingEventService.bind(this._focusSink, 'keydown', this.withCellSelectTrigger(CellSelectTriggerType.Keypress, this.handleKeyDown) as EventListener);
+      this._bindingEventService.bind(this._focusSink2, 'keydown', this.withCellSelectTrigger(CellSelectTriggerType.Keypress, this.handleKeyDown) as EventListener);
 
-      this._bindingEventService.bind(this._canvas, 'keydown', this.handleKeyDown.bind(this) as EventListener);
-      this._bindingEventService.bind(this._canvas, 'click', this.handleClick.bind(this) as EventListener);
-      this._bindingEventService.bind(this._canvas, 'dblclick', this.handleDblClick.bind(this) as EventListener);
+      this._bindingEventService.bind(this._canvas, 'keydown', this.withCellSelectTrigger(CellSelectTriggerType.Keypress, this.handleKeyDown) as EventListener);
+      this._bindingEventService.bind(this._canvas, 'click', this.withCellSelectTrigger(CellSelectTriggerType.Click, this.handleClick) as EventListener);
+      this._bindingEventService.bind(this._canvas, 'dblclick', this.withCellSelectTrigger(CellSelectTriggerType.Click, this.handleDblClick) as EventListener);
       this._bindingEventService.bind(this._canvas, 'contextmenu', this.handleContextMenu.bind(this) as EventListener);
       this._bindingEventService.bind(this._canvas, 'mouseover', this.handleCellMouseOver.bind(this) as EventListener);
       this._bindingEventService.bind(this._canvas, 'mouseout', this.handleCellMouseOut.bind(this) as EventListener);
@@ -1100,6 +1105,29 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     }
   }
 
+  /**
+   * Returns the user action that the grid is currently handling: `CellSelectTriggerType.Click` for a click, double-click
+   * or drag, `CellSelectTriggerType.Keypress` for a key press, or undefined when there is none (such as a change made by code).
+   * Selection models use it to say what triggered a selection.
+   */
+  getCellSelectTriggerType(): CellSelectTrigger | undefined {
+    // auto-scroll extends the selection from a timer, in between the drag events
+    return this.cellSelectTriggerType ?? (this.cellDragActive ? CellSelectTriggerType.Click : undefined);
+  }
+
+  /** Wraps an event handler so that the grid knows which user action it is handling while the handler runs. */
+  protected withCellSelectTrigger<A extends any[], R>(triggerType: CellSelectTrigger, handler: (...args: A) => R): (...args: A) => R {
+    return (...args: A) => {
+      const previousTriggerType = this.cellSelectTriggerType;
+      this.cellSelectTriggerType = triggerType;
+      try {
+        return handler.apply(this, args);
+      } finally {
+        this.cellSelectTriggerType = previousTriggerType;
+      }
+    };
+  }
+
   /** Create the cell drag interaction using the active selection model's modifier-key policy. */
   protected createDraggable(): void {
     if (!Draggable) {
@@ -1115,10 +1143,16 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       // the slick cell parent must always contain `.dnd` and/or `.cell-reorder` class to be identified as draggable
       allowDragFromClosest: this._options.allowDragFromClosest,
       preventDragFromKeys,
-      onDragInit: this.handleDragInit.bind(this),
-      onDragStart: this.handleDragStart.bind(this),
-      onDrag: this.handleDrag.bind(this),
-      onDragEnd: this.handleDragEnd.bind(this),
+      onDragInit: this.withCellSelectTrigger(CellSelectTriggerType.Click, this.handleDragInit),
+      onDragStart: this.withCellSelectTrigger(CellSelectTriggerType.Click, (e: DragEvent, dd: DragPosition) => {
+        this.cellDragActive = true;
+        return this.handleDragStart(e, dd);
+      }),
+      onDrag: this.withCellSelectTrigger(CellSelectTriggerType.Click, this.handleDrag),
+      onDragEnd: this.withCellSelectTrigger(CellSelectTriggerType.Click, (e: DragEvent, dd: DragPosition) => {
+        this.cellDragActive = false;
+        this.handleDragEnd(e, dd);
+      }),
     });
   }
 
@@ -3897,7 +3931,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     if (!suppressActiveCellChangedEvent) {
       this.triggerEvent<OnActiveCellChangedEventArgs | null>(
         this.onActiveCellChanged,
-        this.getActiveCell() as OnActiveCellChangedEventArgs
+        { ...this.getActiveCell(), cellSelectTriggerType: this.getCellSelectTriggerType() } as OnActiveCellChangedEventArgs
       );
     }
   }
@@ -4378,6 +4412,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
           caller,
           changedSelectedRows: newSelectedAdditions,
           changedUnselectedRows: newSelectedDeletions,
+          cellSelectTriggerType: ne?.detail?.cellSelectTriggerType ?? this.getCellSelectTriggerType(),
         },
         e
       );
@@ -10235,9 +10270,9 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       return;
     }
     const events: Array<[string, EventListener]> = [
-      ['keydown', this.handleKeyDown.bind(this) as EventListener],
-      ['click', this.handleClick.bind(this) as EventListener],
-      ['dblclick', this.handleDblClick.bind(this) as EventListener],
+      ['keydown', this.withCellSelectTrigger(CellSelectTriggerType.Keypress, this.handleKeyDown) as EventListener],
+      ['click', this.withCellSelectTrigger(CellSelectTriggerType.Click, this.handleClick) as EventListener],
+      ['dblclick', this.withCellSelectTrigger(CellSelectTriggerType.Click, this.handleDblClick) as EventListener],
       ['contextmenu', this.handleContextMenu.bind(this) as EventListener],
       ['mouseover', this.handleCellMouseOver.bind(this) as EventListener],
       ['mouseout', this.handleCellMouseOut.bind(this) as EventListener],

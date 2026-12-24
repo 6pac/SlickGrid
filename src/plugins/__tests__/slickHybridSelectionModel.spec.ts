@@ -21,6 +21,7 @@ const grid = {
   canCellBeActive: vi.fn(() => true),
   canCellBeSelected: vi.fn(() => true),
   getActiveCell: vi.fn(() => ({ row: 2, cell: 1 })),
+  getCellSelectTriggerType: vi.fn(),
   getCellFromEvent: vi.fn(() => ({ row: 2, cell: 1 })),
   getColumnIndex: vi.fn((id: string | number) => columns.findIndex((column) => column.id === id)),
   getColumns: vi.fn(() => columns),
