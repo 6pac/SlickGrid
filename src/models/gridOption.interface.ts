@@ -114,6 +114,12 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
   /** defaults to 0.75, autosize text average to minimum width ratio */
   autosizeTextAvgToMWidthRatio?: number;
 
+  /**
+   * defaults to false, set the width of the grid container to the total width of the visible columns, plus the vertical scrollbar, when the grid is initialized.
+   * It uses the current column widths, without measuring any content, and it is done only once.
+   */
+  autoSizeGridToColumns?: boolean;
+
   /** CSS class name used to simulate cell flashing */
   cellFlashingCssClass?: string;
 
