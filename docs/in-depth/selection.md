@@ -131,7 +131,21 @@ grid.onSelectedRowsChanged.subscribe((_e, args) => {
 
 - [`getSelectedRows`](/reference/grid#m-getSelectedRows) throws if no selection model is set.
 - [`setSelectedRows`](/reference/grid#m-setSelectedRows) is ignored while a cell editor is open (the editor lock is active).
-- [`onSelectedRowsChanged`](/reference/grid#evt-onSelectedRowsChanged) reports `rows`, `previousSelectedRows`, `changedSelectedRows`, `changedUnselectedRows`, and `caller`.
+- [`onSelectedRowsChanged`](/reference/grid#evt-onSelectedRowsChanged) reports `rows`, `previousSelectedRows`, `changedSelectedRows`, `changedUnselectedRows`, `caller` and `cellSelectTriggerType`.
+
+**What triggered the change.** `cellSelectTriggerType` tells a click from a key press, for example to close a dropdown when the user clicks a row but not while they move through the rows with the arrow keys:
+
+```ts
+import { CellSelectTriggerType } from 'slickgrid';
+
+grid.onSelectedRowsChanged.subscribe((_e, args) => {
+  if (args.cellSelectTriggerType === CellSelectTriggerType.Click) {
+    closeDropdown();
+  }
+});
+```
+
+It is `Click` for a click, double-click, tap or drag, `Keypress` for a key press, and `undefined` when the selection changed outside of a mouse or keyboard event of the grid. A selection that your own code makes while handling one of these events, such as in an `onClick` handler, reports that event. [`onActiveCellChanged`](/reference/grid#evt-onActiveCellChanged) has it in its args too. The model's `onSelectedRangesChanged` has it in the detail of the native event: `e.getNativeEvent().detail.cellSelectTriggerType`.
 
 Row helpers are most meaningful with the row or hybrid model. With the cell model, prefer ranges.
 

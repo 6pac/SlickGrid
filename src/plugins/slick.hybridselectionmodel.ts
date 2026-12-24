@@ -246,7 +246,7 @@ export class SlickHybridSelectionModel implements SelectionModel {
   protected notifySelectedRangesChanged(caller: string, selectionMode: string, addDragHandle = false): void {
     // provide extra "caller" argument through SlickEventData event to avoid breaking the previous pubsub event structure
     // that only accepts an array of selected range `SlickRange[]`, the SlickEventData args will be merged and used later by `onSelectedRowsChanged`
-    const detail = { caller, selectionMode, ...(addDragHandle ? { addDragHandle: true } : {}) };
+    const detail = { caller, selectionMode, cellSelectTriggerType: this._grid?.getCellSelectTriggerType(), ...(addDragHandle ? { addDragHandle: true } : {}) };
     const eventData = new SlickEventData(new CustomEvent('click', { detail }), this._ranges);
     this.onSelectedRangesChanged.notify(this._ranges, eventData);
   }
