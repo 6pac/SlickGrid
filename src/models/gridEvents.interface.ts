@@ -14,7 +14,15 @@ export interface OnBeforeHeaderCellDestroyEventArgs extends SlickGridArg { node:
 export interface OnBeforeHeaderRowCellDestroyEventArgs extends SlickGridArg { node: HTMLElement; column: Column; }
 export interface OnBeforeFooterRowCellDestroyEventArgs extends SlickGridArg { node: HTMLElement; column: Column; }
 export interface OnBeforeSetColumnsEventArgs extends SlickGridArg { previousColumns: Column[]; newColumns: Column[]; }
-export interface OnCellChangeEventArgs extends SlickGridArg { row: number; cell: number; item: any; column: Column; }
+export interface OnCellChangeEventArgs extends SlickGridArg {
+  row: number; cell: number; item: any; column: Column;
+  /** 'execute' or 'undo' once the item is updated, 'preClick' when a first click changed the editor but the edit is not committed yet */
+  command?: 'execute' | 'undo' | 'preClick';
+  /** the new value of the editor, only with the 'preClick' command */
+  serializedValue?: any;
+  /** the value of the editor before the click, only with the 'preClick' command */
+  prevSerializedValue?: any;
+}
 export interface OnCellCssStylesChangedEventArgs extends SlickGridArg { key: string; hash: CssStyleHash; }
 export interface OnColumnsDragEventArgs extends SlickGridArg { triggeredByColumn: string; resizeHandle: HTMLDivElement; }
 export interface OnColumnsReorderedEventArgs extends SlickGridArg { impactedColumns: Column[]; previousColumnOrder: Array<string | number>; }

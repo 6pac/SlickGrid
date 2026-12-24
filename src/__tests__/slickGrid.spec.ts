@@ -3451,6 +3451,106 @@ describe('SlickGrid core file', () => {
         expect(result).toBeTruthy();
       });
 
+      describe('pre-click', () => {
+        const createGrid = (options: Partial<GridOption> = {}) => {
+          const columns = [
+            { id: 'name', field: 'name', name: 'Name', editor: InputEditor },
+            {
+              id: 'active',
+              field: 'active',
+              name: 'Active',
+              editor: CheckboxEditor,
+              formatter: () => '<span class="toggle slick-edit-preclick"></span>',
+            },
+          ] as Column[];
+          const data = [{ id: 0, name: 'John', active: false }, { id: 1, name: 'Jane', active: false }];
+          grid = new SlickGrid<any, Column>(container, data, columns, { ...defaultOptions, enableCellNavigation: true, editable: true, autoEdit: true, ...options });
+          const changes: any[] = [];
+          grid.onCellChange.subscribe((_e, { command, row, cell, item, column, serializedValue, prevSerializedValue }) =>
+            changes.push({ command, row, cell, column: column.id, active: item.active, serializedValue, prevSerializedValue })
+          );
+          return { data, changes };
+        };
+        const clickToggle = (row: number) => grid.getCellNode(row, 1)!.querySelector('.toggle')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        const preClickChange = { command: 'preClick', row: 0, cell: 1, column: 'active', active: false, serializedValue: true, prevSerializedValue: false };
+
+        it('should trigger onCellChange on the first click, then again when the edit is committed', () => {
+          const { data, changes } = createGrid();
+          clickToggle(0);
+
+          expect(changes).toEqual([preClickChange]);
+          expect(grid.getCellEditor()).toBeTruthy();
+          expect(data[0].active).toBe(false);
+
+          grid.getEditorLock().commitCurrentEdit();
+
+          expect(changes.length).toBe(2);
+          expect(changes[1]).toEqual(expect.objectContaining({ command: 'execute', active: true, serializedValue: undefined }));
+          expect(data[0].active).toBe(true);
+        });
+
+        it('should let the onCellChange handler commit the edit', () => {
+          const { data, changes } = createGrid();
+          grid.onCellChange.subscribe((_e, args) => {
+            if (args.command === 'preClick') {
+              grid.getEditorLock().commitCurrentEdit();
+            }
+          });
+          clickToggle(0);
+
+          expect(data[0].active).toBe(true);
+          expect(grid.getCellEditor()).toBeNull();
+          expect(grid.getEditorLock().isActive()).toBe(false);
+          expect(changes.map((change) => change.command)).toEqual(['preClick', 'execute']);
+        });
+
+        it('should let the onCellChange handler cancel the edit or refresh the grid', () => {
+          const { data } = createGrid();
+          grid.onCellChange.subscribe(() => {
+            grid.getEditorLock().cancelCurrentEdit();
+            grid.invalidate();
+          });
+
+          expect(() => clickToggle(0)).not.toThrow();
+          expect(data[0].active).toBe(false);
+          expect(grid.getCellEditor()).toBeNull();
+        });
+
+        it('should not trigger onCellChange when the click opens the editor without a pre-click', () => {
+          const { changes } = createGrid();
+          grid.getCellNode(0, 1)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+          expect(grid.getCellEditor()).toBeTruthy();
+          expect(changes).toEqual([]);
+        });
+
+        it('should not trigger onCellChange when the pre-click does not change the value', () => {
+          const { changes } = createGrid();
+          vi.spyOn(CheckboxEditor.prototype, 'preClick').mockImplementationOnce(() => {});
+          clickToggle(0);
+
+          expect(grid.getCellEditor()).toBeTruthy();
+          expect(changes).toEqual([]);
+        });
+
+        it('should restore the value from before the click when the edit is undone', () => {
+          const commands: EditCommand[] = [];
+          const { data } = createGrid({
+            editCommandHandler: (_item, _column, command) => {
+              commands.push(command);
+              command.execute();
+            },
+          });
+          clickToggle(0);
+          grid.getEditorLock().commitCurrentEdit();
+          expect(data[0].active).toBe(true);
+
+          commands[0].undo();
+
+          expect(data[0].active).toBe(false);
+        });
+      });
+
       it('should commit & rollback Age field Editor by calling execute() & undo() commands from a custom EditCommandHandler and triggering onCellChange() notify', () => {
         const newValue = 33;
         const editQueue: Array<{ item: any; column: Column; editCommand: EditCommand }> = [];
