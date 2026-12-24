@@ -367,6 +367,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     enableTextSelectionOnCells: false,
     dataItemColumnValueExtractor: null,
     autosizeColsMode: GridAutosizeColsMode.LegacyOff,
+    autosizeColsOnInit: false,
+    autosizeColsOnResize: false,
     autosizeColPaddingPx: 4,
     autosizeTextAvgToMWidthRatio: 0.75,
     colAutosizeTreatAsLockedBelowWidth: 100,
@@ -486,6 +488,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected columnCssRulesR?: CSSStyleRule[];
   protected viewportH = 0;
   protected viewportW = 0;
+  protected fittedViewportWidth?: number; // inner width of the viewport that the columns were last fitted to
   protected canvasWidth = 0;
   protected canvasWidthL = 0;
   protected canvasWidthR = 0;
@@ -1093,6 +1096,11 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       this.bindDockingOverlayEvents();
 
       this.createDraggable();
+
+      if (this._options.autosizeColsOnInit && this._options.autosizeColsMode !== GridAutosizeColsMode.LegacyOff) {
+        this.internalAutosizeColumns(undefined, true);
+      }
+      this.fittedViewportWidth = this.getViewportInnerWidth();
 
       if (!this._options.suppressCssChangesOnHiddenInit) {
         this.restoreCssFromHiddenInit();
@@ -2628,6 +2636,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * @param {boolean} [isInit] - If `true`, applies initial settings for autosizing.
    */
   protected internalAutosizeColumns(autosizeMode?: GridAutosizeColsModeValue, isInit?: boolean) {
+    this.fittedViewportWidth = this.getViewportInnerWidth();
+
     // LogColWidths();
     autosizeMode = autosizeMode || this._options.autosizeColsMode;
     if (autosizeMode === GridAutosizeColsMode.LegacyForceFit || autosizeMode === GridAutosizeColsMode.LegacyOff) {
@@ -6287,8 +6297,9 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
       if (this._options.forceFitColumns) {
         this.legacyAutosizeColumns();
+      } else {
+        this.refitColumnsWhenWidthChanged();
       }
-
 
       if (dockingChanged) {
         this.updateColumnCaches();
@@ -6306,6 +6317,21 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       // Since the width has changed, force the render() to reevaluate virtually rendered cells.
       this.lastRenderedScrollLeft = -1;
       this.render();
+    }
+  }
+
+  /**
+   * Fits the columns to the viewport again, but only when its width changed since they were last fitted.
+   * The canvas is also resized for other reasons, such as a change of height, and those must keep the widths that the user chose.
+   * A hidden grid has no width to fit to, so its columns are fitted by the first resize after it is shown.
+   */
+  protected refitColumnsWhenWidthChanged(): void {
+    const { autosizeColsMode, autosizeColsOnResize } = this._options;
+    if (autosizeColsOnResize && autosizeColsMode === GridAutosizeColsMode.FitColsToViewport && this.fittedViewportWidth !== undefined) {
+      const width = this.getViewportInnerWidth();
+      if (width > 0 && width !== this.fittedViewportWidth) {
+        this.internalAutosizeColumns();
+      }
     }
   }
 
@@ -6447,8 +6473,12 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         this.resizeCanvas();
       }
 
-      if (this._options.forceFitColumns && oldViewportHasVScroll !== this.viewportHasVScroll) {
-        this.legacyAutosizeColumns();
+      if (oldViewportHasVScroll !== this.viewportHasVScroll) {
+        if (this._options.forceFitColumns) {
+          this.legacyAutosizeColumns();
+        } else {
+          this.refitColumnsWhenWidthChanged();
+        }
       }
       this.refreshRowDockingLayout(this.scrollTop, true);
       this.updateCanvasWidth(false);

@@ -108,6 +108,15 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
   /** defaults to LegacyOff, Grid Autosize Columns Mode used when calling "autosizeColumns()" method */
   autosizeColsMode?: GridAutosizeColsModeValue;
 
+  /** defaults to false, autosize the columns once when the grid is initialized. It has no effect when `autosizeColsMode` is `None` or `LegacyOff` */
+  autosizeColsOnInit?: boolean;
+
+  /**
+   * defaults to false, fit the columns again whenever the width of the viewport changes, for example when the grid is resized or gets a vertical scrollbar.
+   * It only applies when `autosizeColsMode` is `FitColsToViewport` (`LegacyForceFit` always does it).
+   */
+  autosizeColsOnResize?: boolean;
+
   /** defaults to 4, autosize column padding in pixel */
   autosizeColPaddingPx?: number;
 
