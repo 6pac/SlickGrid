@@ -127,7 +127,7 @@
     "notes": "Fires from `updateColumns()` after the grid reapplies column properties, headers, and CSS without changing the column list."
   },
   "grid:evt-onCellChange": {
-    "notes": "Fires after a cell edit executes or undoes and the grid updates the row. The event's command field is `execute` or `undo`."
+    "notes": "Fires after a cell edit executes or undoes and the grid updates the row, with `execute` or `undo` in the event's command field. It also fires with the `preClick` command when a first click changes the value of the editor, such as a checkbox. The edit is not committed at that point and the item still has its old value."
   },
   "grid:evt-onCellCssStylesChanged": {
     "notes": "Fires from `addCellCssStyles()`, `removeCellCssStyles()`, and `setCellCssStyles()` after a keyed set of cell CSS classes is added, removed, or changed. On removal the event's hash is null."

@@ -303,6 +303,8 @@ grid.onCellChange.subscribe((_e, args) => {
 });
 ```
 
+A [pre-click](#pre-click-editing) also fires it, before the edit is committed.
+
 Editing the **add-new row** (the extra blank row past the data) does not fire `onCellChange`. The grid applies the values to a fresh item and fires [`onAddNewRow`](/reference/grid#evt-onAddNewRow) instead.
 
 ## The editor lock
@@ -383,7 +385,19 @@ const checkFormatter = (_row, _cell, value) =>
   `<input type="checkbox" class="${preClickClassName}" ${value ? 'checked' : ''} />`;
 ```
 
-When the user clicks that element, the grid opens the editor and calls its `preClick()` method after `loadValue`.
+When the user clicks that element, the grid opens the editor and calls its `preClick()` method after `loadValue`. The grid must have [`autoEdit`](/reference/grid#opt-autoEdit) on.
+
+If the pre-click changed the value, the grid fires [`onCellChange`](/reference/grid#evt-onCellChange) at once with `command: 'preClick'`, `serializedValue` and `prevSerializedValue`. The editor is still open and **the item still has its old value**. Committing the edit fires `onCellChange` again, with `command: 'execute'`. So check `command` if your handler reads or saves the item:
+
+```ts
+grid.onCellChange.subscribe((_e, args) => {
+  if (args.command === 'preClick') {
+    grid.getEditorLock().commitCurrentEdit(); // save the toggle right away
+    return;
+  }
+  save(args.item);
+});
+```
 
 ## See also
 

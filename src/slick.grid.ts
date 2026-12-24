@@ -4056,16 +4056,36 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         commitChanges: this.commitEditAndSetFocus.bind(this),
         cancelChanges: this.cancelEditAndSetFocus.bind(this),
       };
-      this.currentEditor = new useEditor(editorArgs);
+      const newEditor = new useEditor(editorArgs);
+      this.currentEditor = newEditor;
 
-      if (item && this.currentEditor) {
-        this.currentEditor.loadValue(item);
-        if (preClickModeOn && typeof this.currentEditor?.preClick === 'function') {
-          this.currentEditor.preClick();
-        }
+      if (item) {
+        newEditor.loadValue(item);
       }
 
-      this.serializedEditorValue = this.currentEditor?.serializeValue();
+      // keep the value from before the pre-click, it is the one that undoing the edit has to restore
+      const prevSerializedValue = this.serializedEditorValue = newEditor.serializeValue();
+
+      if (item && preClickModeOn && typeof newEditor.preClick === 'function') {
+        newEditor.preClick();
+
+        if (newEditor.isValueChanged()) {
+          this.triggerEvent(this.onCellChange, {
+            command: 'preClick',
+            row: this.activeRow,
+            cell: this.activeCell,
+            item,
+            column: columnDef,
+            serializedValue: newEditor.serializeValue(),
+            prevSerializedValue,
+          });
+
+          // a handler may have ended the edit, for example by committing it or by refreshing the grid
+          if (this.currentEditor !== newEditor) {
+            return;
+          }
+        }
+      }
 
       if (this.currentEditor?.position) {
         this.handleActiveCellPositionChange();
