@@ -1,5 +1,5 @@
 ﻿import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
-import type { Column, CustomDataView, EditCommand, Editor, FormatterResultWithHtml, FormatterResultWithText, GridOption, SelectionModel } from '../models';
+import type { Column, CustomDataView, EditCommand, Editor, FormatterResultWithHtml, FormatterResultWithText, GridOption, ItemMetadata, SelectionModel } from '../models';
 import { SlickGrid } from '../slick.grid';
 import { SlickDataView } from '../slick.dataview';
 import { CheckboxEditor, LongTextEditor, TextEditor as InputEditor } from '../slick.editors';
@@ -3291,6 +3291,106 @@ describe('SlickGrid core file', () => {
         const result = grid.getCellEditor();
 
         expect(result).toBeFalsy();
+      });
+
+      describe('editorAllow', () => {
+        const createGrid = (ageColumn: Partial<Column> = {}, options: Partial<GridOption> = {}, metadata?: ItemMetadata) => {
+          const columns = [
+            { id: 'name', field: 'name', name: 'Name' },
+            { id: 'age', field: 'age', name: 'Age', editor: InputEditor, ...ageColumn },
+          ] as Column[];
+          const data: any = [{ id: 0, name: 'John', age: 20, locked: true }, { id: 1, name: 'Jane', age: 30 }];
+          data.getItemMetadata = (row: number) => (row === 0 ? metadata : null);
+          grid = new SlickGrid<any, Column>(container, data, columns, { ...defaultOptions, enableCellNavigation: true, editable: true, autoEdit: false, ...options });
+          return data;
+        };
+        const canEdit = (row: number) => {
+          grid.setActiveCell(row, 1);
+          grid.editActiveCell();
+          const isEditing = !!grid.getCellEditor();
+          grid.getEditorLock()!.cancelCurrentEdit();
+          return isEditing;
+        };
+
+        it('should only open the editor of the cells that the column function allows', () => {
+          createGrid({ editorAllow: (_row, _cell, _grid, item) => !item?.locked });
+
+          expect(canEdit(0)).toBe(false);
+          expect(canEdit(1)).toBe(true);
+        });
+
+        it('should call the function with the row, cell, grid and item', () => {
+          const editorAllow = vi.fn(() => true);
+          const data = createGrid({ editorAllow });
+
+          canEdit(1);
+
+          expect(editorAllow).toHaveBeenCalledWith(1, 1, grid, data[1]);
+        });
+
+        it('should call the function without an item on the "Add New" row', () => {
+          const editorAllow = vi.fn(() => false);
+          createGrid({ editorAllow }, { enableAddRow: true });
+
+          expect(canEdit(2)).toBe(false);
+          expect(editorAllow).toHaveBeenCalledWith(2, 1, grid, undefined);
+        });
+
+        it.each([undefined, null, 0, ''])('should not open the editor when the function returns the falsy value %j', (result) => {
+          createGrid({ editorAllow: () => result as any });
+
+          expect(canEdit(1)).toBe(false);
+        });
+
+        it('should not trigger onBeforeEditCell when the cell cannot be edited', () => {
+          createGrid({ editorAllow: () => false });
+          const onBeforeEditCellSpy = vi.spyOn(grid.onBeforeEditCell, 'notify');
+
+          expect(canEdit(1)).toBe(false);
+          expect(onBeforeEditCellSpy).not.toHaveBeenCalled();
+        });
+
+        it.each([
+          ['a click with autoEdit', 'click', undefined, { autoEdit: true }],
+          ['a double-click', 'dblclick', undefined, {}],
+          ['Enter', 'keydown', 'Enter', {}],
+          ['F2', 'keydown', 'F2', {}],
+          ['typing with autoEditByKeypress', 'keydown', 'a', { autoEditByKeypress: true }],
+        ])('should apply to %s', (_name, type, key, options) => {
+          createGrid({ editorAllow: (_row, _cell, _grid, item) => !item?.locked }, options);
+          const open = (row: number) => {
+            grid.setActiveCell(row, 1, false);
+            const event = key ? new KeyboardEvent(type, { key, bubbles: true }) : new MouseEvent(type, { bubbles: true });
+            grid.getCellNode(row, 1)!.dispatchEvent(event);
+            return !!grid.getCellEditor();
+          };
+
+          expect(open(0)).toBe(false);
+          expect(open(1)).toBe(true);
+        });
+
+        it.each(['age', 1])('should use the function of the column metadata found by "%s" before the column one', (key) => {
+          createGrid({ editorAllow: () => true }, {}, { columns: { [key]: { editorAllow: () => false } } });
+
+          expect(canEdit(0)).toBe(false);
+          expect(canEdit(1)).toBe(true);
+        });
+
+        it('should lift the column rule when the column metadata is null', () => {
+          createGrid({ editorAllow: () => false }, {}, { columns: { age: { editorAllow: null } } });
+
+          expect(canEdit(0)).toBe(true);
+          expect(canEdit(1)).toBe(false);
+        });
+
+        it('should fall back to the editorFactory function', () => {
+          const getEditorAllowFn = vi.fn(() => (row: number) => row === 1);
+          createGrid({}, { editorFactory: { getEditor: () => InputEditor as any, getEditorAllowFn } });
+
+          expect(canEdit(0)).toBe(false);
+          expect(canEdit(1)).toBe(true);
+          expect(getEditorAllowFn).toHaveBeenCalledWith(expect.objectContaining({ id: 'age' }));
+        });
       });
 
       it('should do nothing when trying to commit unchanged Age field Editor', () => {

@@ -42,6 +42,29 @@ const grid = new SlickGrid('#myGrid', data, columns, options);
 
 Assign the editor **class**, not an instance. The grid constructs it for you.
 
+### Allow editing cell by cell
+
+Set [`editorAllow`](/reference/column#col-editorAllow) on a column to decide which of its cells can be edited. Return `false` to keep the editor from opening:
+
+```ts
+const columns = [
+  {
+    id: 'price',
+    name: 'Price',
+    field: 'price',
+    editor: Editors.Float,
+    // `item` is undefined on the "Add New" row
+    editorAllow: (row, cell, grid, item) => !item?.locked,
+  },
+];
+```
+
+Any falsy result does the same, so `item?.canEdit` blocks editing when the property is missing.
+
+The grid runs the function each time an editor is about to open, before [`onBeforeEditCell`](/reference/grid#evt-onBeforeEditCell). For one cell, set `editorAllow` in the [item metadata](/in-depth/providing-data) of its column; `null` there lifts the column's rule. An [`editorFactory`](/reference/grid#opt-editorFactory) can provide the function too, through an optional `getEditorAllowFn(column)`.
+
+It only controls the editor. Pasting, drag-fill and your own code can still change the value, so check those separately.
+
 ### How the editor opens
 
 The [`autoEdit`](/reference/grid#opt-autoEdit) option controls when the editor opens:

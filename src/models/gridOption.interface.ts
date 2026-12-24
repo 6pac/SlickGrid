@@ -10,6 +10,7 @@ import type {
   StickyRows,
   CustomTooltipOption,
   EditCommand,
+  EditorAllowFn,
   EditorConstructor,
   ExcelCopyBufferOption,
   Formatter,
@@ -171,8 +172,8 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
   /** option to intercept edit commands and implement undo support. */
   editCommandHandler?: (item: any, column: C, command: EditCommand) => void;
 
-  /** Editor classes factory */
-  editorFactory?: null | { getEditor: (col: C) => EditorConstructor; };
+  /** Editor classes factory, it can also provide the `editorAllow` function of the columns that don't define one */
+  editorFactory?: null | { getEditor: (col: C) => EditorConstructor; getEditorAllowFn?: (col: C) => EditorAllowFn | null | undefined; };
 
   /** a global singleton editor lock. */
   editorLock?: SlickEditorLock;

@@ -66,6 +66,7 @@ interface ItemMetadata {
       cssClass?: string;      // extra CSS class for this one cell
       formatter?: Formatter;  // formatter for this one cell
       editor?: Editor | null; // editor for this one cell (null disables editing)
+      editorAllow?: EditorAllowFn | null; // decides whether this one cell can be edited
       focusable?: boolean;
       selectable?: boolean;
       rowspan?: number;       // see the rowspan feature
@@ -199,6 +200,8 @@ The `formatter` and `editor` cell overrides resolve in this order:
 | 3 | column definition | column definition |
 | 4 | [`formatterFactory`](/reference/grid#opt-formatterFactory) | [`editorFactory`](/reference/grid#opt-editorFactory) |
 | 5 | [`defaultFormatter`](/reference/grid#opt-defaultFormatter) | — |
+
+`editorAllow` resolves in the same order as `editor`, ending with the factory's optional `getEditorAllowFn`.
 
 The `focusable` and `selectable` gating flags invert the first two steps — the **row-level** value wins over the column-level value:
 

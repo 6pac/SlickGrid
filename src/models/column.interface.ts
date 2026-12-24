@@ -29,6 +29,13 @@ type Join<T extends (AllowedJoinTypes | unknown)[], D extends string> =
 
 export type FormatterOverrideCallback = (row: number, cell: number, val: any, columnDef: Column, item: any, grid: SlickGrid) => string | FormatterResultWithHtml | FormatterResultWithText;
 
+/**
+ * Decides whether a cell can be edited, return false to keep its editor from opening.
+ * Any falsy value (such as undefined) does the same.
+ * The item is undefined on the "Add New" row.
+ */
+export type EditorAllowFn<TData = any> = (row: number, cell: number, grid: SlickGrid, item: TData | undefined) => boolean;
+
 export interface Column<TData = any> {
   /** Defaults to false, should we always render the column? */
   alwaysRenderColumn?: boolean;
@@ -86,6 +93,9 @@ export interface Column<TData = any> {
 
   /** Any inline editor function that implements Editor for the cell value or ColumnEditor */
   editor?: Editor | EditorConstructor | null;
+
+  /** Optional function that decides, cell by cell, whether the editor can open. All cells with an editor can be edited when it is not set. */
+  editorAllow?: EditorAllowFn<TData> | null;
 
   /** Accessible name for the built-in editor; defaults to the column title. */
   editorAriaLabel?: string;
