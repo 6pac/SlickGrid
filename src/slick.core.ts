@@ -1061,7 +1061,7 @@ export class Utils {
         size -= sideSize;
       }
     }
-    return size;
+    return Math.max(size, 0);
   }
 
   /**
@@ -1088,11 +1088,8 @@ export class Utils {
     return incoming !== undefined ? [...incoming] : [...(current ?? [])];
   }
 
-  public static getElementProp(elm: HTMLElement & { getComputedStyle?: () => CSSStyleDeclaration }, property: string) {
-    if (elm?.getComputedStyle) {
-      return window.getComputedStyle(elm, null).getPropertyValue(property);
-    }
-    return null;
+  public static getElementProp(elm: HTMLElement, property: string) {
+    return elm ? window.getComputedStyle(elm).getPropertyValue(property) : null;
   }
 
   /**
