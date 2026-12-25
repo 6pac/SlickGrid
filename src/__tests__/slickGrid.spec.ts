@@ -2886,6 +2886,7 @@ describe('SlickGrid core file', () => {
           const contentRootElm = container.querySelector('.slick-content-root') as HTMLDivElement;
           Object.defineProperty(topHeaderPanelElm, 'offsetHeight', { configurable: true, value: 31 });
           Object.defineProperty(headerRootElm, 'offsetHeight', { configurable: true, value: 50 });
+          vi.spyOn(headerRootElm, 'getBoundingClientRect').mockReturnValue({ height: 50 } as DOMRect);
           grid.resizeCanvas();
 
           expect(grid.getViewportHeight()).toBe(DEFAULT_COLUMN_HEIGHT * data.length);
@@ -2903,7 +2904,7 @@ describe('SlickGrid core file', () => {
           expect(container.classList.contains('slick-auto-height-sticky-header')).toBe(false);
           expect(container.style.getPropertyValue('--slick-sticky-topheader-height')).toBe('');
           expect(container.style.getPropertyValue('--slick-sticky-header-height')).toBe('');
-          expect(contentRootElm.style.top).toBe('40px');
+          expect(contentRootElm.style.top).toBe('50px');
         });
 
         it('should use "autoHeight" without sticky header layers when it is a boolean', () => {
