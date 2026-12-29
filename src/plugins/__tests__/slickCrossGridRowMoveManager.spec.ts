@@ -9,7 +9,7 @@ const columns: Column[] = [
   { id: 'name', field: 'name' },
 ];
 
-const sourceEditorLock = { cancelCurrentEdit: vi.fn(), isActive: vi.fn(() => false) };
+const sourceEditorLock = { cancelCurrentEdit: vi.fn(), commitCurrentEdit: vi.fn(), isActive: vi.fn(() => false) };
 const sourceCanvas = document.createElement('div');
 const targetCanvas = document.createElement('div');
 Object.defineProperty(targetCanvas, 'clientWidth', { configurable: true, value: 300 });
@@ -34,7 +34,7 @@ const createGrid = (canvas: HTMLElement, editorLock: typeof sourceEditorLock) =>
   onDragStart: new SlickEvent(),
 }) as unknown as SlickGrid;
 
-const targetEditorLock = { cancelCurrentEdit: vi.fn(), isActive: vi.fn(() => false) };
+const targetEditorLock = { cancelCurrentEdit: vi.fn(), commitCurrentEdit: vi.fn(), isActive: vi.fn(() => false) };
 const sourceGrid = createGrid(sourceCanvas, sourceEditorLock);
 const targetGrid = createGrid(targetCanvas, targetEditorLock);
 

@@ -11,6 +11,7 @@ const columns: Column[] = [
 
 const editorLock = {
   cancelCurrentEdit: vi.fn(),
+  commitCurrentEdit: vi.fn(),
   isActive: vi.fn(() => false),
 };
 
