@@ -2863,44 +2863,19 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     return ((columnDef.formatterOverride || columnDef.formatter) as Formatter | undefined)?.WidthBehaviour;
   }
 
-  /** Returns the index of the first selected row that has a value in the column, or the first selected row when they are all empty. */
-  protected getFirstNonEmptyRow(rowInfo: RowInfo): number {
-    for (let i = rowInfo.startIndex; i <= rowInfo.endIndex; i++) {
-      if ((rowInfo.getRowVal(i) ?? '') !== '') {
-        return i;
-      }
-    }
-    return rowInfo.startIndex;
-  }
-
   /**
    * Finds the longest text of the selected rows. With the `autosizeTrimOutliers` option, the longest 5% of the texts are ignored
    * when the longest one is more than 5% longer than the rest. Empty values don't count, or a sparse column would look like it is all outliers.
    */
   protected getLongestTextRow(rowInfo: RowInfo): { maxLen: number; maxIndex: number } {
-    const trimOutliers = this._options.autosizeTrimOutliers;
-    const lengths: number[] = [];
-    const indexByLength = new Map<number, number>();
-    let maxLen = 0;
-    let maxIndex = rowInfo.startIndex;
+    const rows: { maxLen: number; maxIndex: number }[] = [];
     for (let i = rowInfo.startIndex; i <= rowInfo.endIndex; i++) {
-      const len = (rowInfo.getRowVal(i) || '').length;
-      if (len > maxLen) { maxLen = len; maxIndex = i; }
-      if (trimOutliers && len > 0) {
-        lengths.push(len);
-        if (!indexByLength.has(len)) { indexByLength.set(len, i); }
-      }
+      rows.push({ maxLen: (rowInfo.getRowVal(i) || '').length, maxIndex: i });
     }
-
-    if (lengths.length > 0) {
-      lengths.sort((a, b) => b - a);
-      const percentileLen = lengths[Math.floor(lengths.length / 20)];
-      if ((maxLen - percentileLen) / maxLen > 0.05) {
-        maxLen = percentileLen;
-        maxIndex = indexByLength.get(percentileLen)!;
-      }
-    }
-    return { maxLen, maxIndex };
+    const longest = rows.reduce((a, b) => (b.maxLen > a.maxLen ? b : a), { maxLen: 0, maxIndex: rowInfo.startIndex });
+    const texts = this._options.autosizeTrimOutliers ? rows.filter((r) => r.maxLen > 0).sort((a, b) => b.maxLen - a.maxLen) : [];
+    const percentile = texts[Math.floor(texts.length / 20)];
+    return percentile && (longest.maxLen - percentile.maxLen) / longest.maxLen > 0.05 ? percentile : longest;
   }
 
   /**
@@ -2983,7 +2958,12 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     if (rowSelectionMode === RowSelectionMode.FirstRow) { rowInfo.endIndex = 0; }
     if (rowSelectionMode === RowSelectionMode.LastRow) { rowInfo.endIndex = rowInfo.startIndex = rowInfo.rowCount - 1; }
     if (rowSelectionMode === RowSelectionMode.FirstNRows) { rowInfo.endIndex = Math.min(autoSize.rowSelectionCount || 0, rowInfo.rowCount) - 1; }
-    if (rowSelectionMode === RowSelectionMode.FirstNonEmptyRow) { rowInfo.startIndex = rowInfo.endIndex = this.getFirstNonEmptyRow(rowInfo); }
+    if (rowSelectionMode === RowSelectionMode.FirstNonEmptyRow) {
+      const first = rowInfo.startIndex;
+      while (rowInfo.startIndex < rowInfo.endIndex && (rowInfo.getRowVal(rowInfo.startIndex) ?? '') === '') { rowInfo.startIndex++; }
+      if ((rowInfo.getRowVal(rowInfo.startIndex) ?? '') === '') { rowInfo.startIndex = first; }
+      rowInfo.endIndex = rowInfo.startIndex;
+    }
 
     // now use valueFilterMode to further filter selected rows
     if (valueFilterMode === ValueFilterMode.DeDuplicate) {
