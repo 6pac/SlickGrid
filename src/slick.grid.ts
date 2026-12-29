@@ -3761,18 +3761,9 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    */
   protected getEditorAllowFn(row: number, cell: number): EditorAllowFn<TData> | null | undefined {
     const column = this.columns[cell];
-    const columnMetadata = this.getItemMetadaWhenExists(row)?.columns;
-
-    if (columnMetadata?.[column.id]?.editorAllow !== undefined) {
-      return columnMetadata[column.id].editorAllow;
-    }
-    if (columnMetadata?.[cell]?.editorAllow !== undefined) {
-      return columnMetadata[cell].editorAllow;
-    }
-    if (column.editorAllow !== undefined) {
-      return column.editorAllow;
-    }
-    return this._options.editorFactory?.getEditorAllowFn?.(column);
+    const metadata = this.getItemMetadaWhenExists(row)?.columns;
+    return [metadata?.[column.id]?.editorAllow, metadata?.[cell]?.editorAllow, column.editorAllow, this._options.editorFactory?.getEditorAllowFn?.(column)]
+      .find((fn) => fn !== undefined);
   }
 
   /**
