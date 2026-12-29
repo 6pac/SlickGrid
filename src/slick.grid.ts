@@ -6295,11 +6295,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         this.scrollbarDimensions = this.measureScrollbar();
       }
 
-      if (this._options.forceFitColumns) {
-        this.legacyAutosizeColumns();
-      } else {
-        this.refitColumnsWhenWidthChanged();
-      }
+      this.refitColumns();
 
       if (dockingChanged) {
         this.updateColumnCaches();
@@ -6321,13 +6317,15 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   }
 
   /**
-   * Fits the columns to the viewport again, but only when its width changed since they were last fitted.
+   * Fits the columns to the viewport again: always with `forceFitColumns`, otherwise only when its width changed since they were last fitted.
    * The canvas is also resized for other reasons, such as a change of height, and those must keep the widths that the user chose.
    * A hidden grid has no width to fit to, so its columns are fitted by the first resize after it is shown.
    */
-  protected refitColumnsWhenWidthChanged(): void {
-    const { autosizeColsMode, autosizeColsOnResize } = this._options;
-    if (autosizeColsOnResize && autosizeColsMode === GridAutosizeColsMode.FitColsToViewport && this.fittedViewportWidth !== undefined) {
+  protected refitColumns(): void {
+    const { autosizeColsMode, autosizeColsOnResize, forceFitColumns } = this._options;
+    if (forceFitColumns) {
+      this.legacyAutosizeColumns();
+    } else if (autosizeColsOnResize && autosizeColsMode === GridAutosizeColsMode.FitColsToViewport && this.fittedViewportWidth !== undefined) {
       const width = this.getViewportInnerWidth();
       if (width > 0 && width !== this.fittedViewportWidth) {
         this.internalAutosizeColumns();
@@ -6474,11 +6472,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       }
 
       if (oldViewportHasVScroll !== this.viewportHasVScroll) {
-        if (this._options.forceFitColumns) {
-          this.legacyAutosizeColumns();
-        } else {
-          this.refitColumnsWhenWidthChanged();
-        }
+        this.refitColumns();
       }
       this.refreshRowDockingLayout(this.scrollTop, true);
       this.updateCanvasWidth(false);
