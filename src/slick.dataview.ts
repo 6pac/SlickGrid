@@ -1479,6 +1479,10 @@ export class SlickDataView<TData extends SlickDataItem = any> implements CustomD
   }
 }
 
+function isNumericAggregateValue(value: any): boolean {
+  return value !== null && (typeof value !== 'string' || value.trim() !== '') && !isNaN(value);
+}
+
 export class AvgAggregator<T = any> implements Aggregator {
   private _nonNullCount = 0;
   private _sum = 0;
@@ -1504,7 +1508,7 @@ export class AvgAggregator<T = any> implements Aggregator {
 
   accumulate(item: T) {
     const val: any = (item && Object.prototype.hasOwnProperty.call(item, this._field)) ? item[this._field as keyof T] : null;
-    if (val !== null && val !== '' && !isNaN(val)) {
+    if (isNumericAggregateValue(val)) {
       this._nonNullCount++;
       this._sum += parseFloat(val);
     }
@@ -1543,7 +1547,7 @@ export class MinAggregator<T = any> implements Aggregator {
 
   accumulate(item: T) {
     const val: any = (item && Object.prototype.hasOwnProperty.call(item, this._field)) ? item[this._field as keyof T] : null;
-    if (val !== null && val !== '' && !isNaN(val)) {
+    if (isNumericAggregateValue(val)) {
       if (this._min === null || val < this._min) {
         this._min = parseFloat(val);
       }
@@ -1581,7 +1585,7 @@ export class MaxAggregator<T = any> implements Aggregator {
 
   accumulate(item: T) {
     const val: any = (item && Object.prototype.hasOwnProperty.call(item, this._field)) ? item[this._field as keyof T] : null;
-    if (val !== null && val !== '' && !isNaN(val)) {
+    if (isNumericAggregateValue(val)) {
       if (this._max === null || val > this._max) {
         this._max = parseFloat(val);
       }
@@ -1619,7 +1623,7 @@ export class SumAggregator<T = any> implements Aggregator {
 
   accumulate(item: T) {
     const val: any = (item && Object.prototype.hasOwnProperty.call(item, this._field)) ? item[this._field as keyof T] : null;
-    if (val !== null && val !== '' && !isNaN(val)) {
+    if (isNumericAggregateValue(val)) {
       this._sum += parseFloat(val);
     }
   }
