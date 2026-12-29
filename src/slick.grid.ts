@@ -14,7 +14,6 @@ import type {
   DragPosition,
   DragRowMove,
   Editor,
-  EditorAllowFn,
   EditorArguments,
   EditorConstructor,
   EditController,
@@ -3738,32 +3737,15 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * @returns {Editor | EditorConstructor | null | undefined} - The editor instance or constructor if available, otherwise `null` or `undefined`.
    */
   protected getEditor(row: number, cell: number): Editor | EditorConstructor | null | undefined {
-    const column = this.columns[cell];
-    const rowMetadata = this.getItemMetadaWhenExists(row);
-    const columnMetadata = rowMetadata?.columns;
-
-    if (columnMetadata?.[column.id]?.editor !== undefined) {
-      return columnMetadata[column.id].editor;
-    }
-    if (columnMetadata?.[cell]?.editor !== undefined) {
-      return columnMetadata[cell].editor;
-    }
-    if (column.editor !== undefined) {
-      return column.editor;
-    }
-    return this._options?.editorFactory?.getEditor(column);
+    const editor = this.getCellSetting(row, cell, 'editor');
+    return editor !== undefined ? editor : this._options.editorFactory?.getEditor(this.columns[cell]);
   }
 
-  /**
-   * Returns the function that decides whether a cell can be edited, if there is one. It is looked up like the editor:
-   * column metadata (by id, then by index), then the column definition, then the editorFactory.
-   * A null in the metadata lifts the rule of the column for that cell.
-   */
-  protected getEditorAllowFn(row: number, cell: number): EditorAllowFn<TData> | null | undefined {
+  /** Looks up a setting of a cell: in the column metadata of the row (by id, then by index), then in the column definition. */
+  protected getCellSetting<K extends 'editor' | 'editorAllow'>(row: number, cell: number, key: K): C[K] {
     const column = this.columns[cell];
     const metadata = this.getItemMetadaWhenExists(row)?.columns;
-    return [metadata?.[column.id]?.editorAllow, metadata?.[cell]?.editorAllow, column.editorAllow, this._options.editorFactory?.getEditorAllowFn?.(column)]
-      .find((fn) => fn !== undefined);
+    return [metadata?.[column.id]?.[key], metadata?.[cell]?.[key], column[key]].find((value) => value !== undefined) as C[K];
   }
 
   /**
@@ -3948,7 +3930,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     }
 
     // is editing this cell allowed? It is unless an `editorAllow` function says otherwise
-    const editorAllowFn = this.getEditorAllowFn(row, cell);
+    let editorAllowFn = this.getCellSetting(row, cell, 'editorAllow');
+    if (editorAllowFn === undefined) { editorAllowFn = this._options.editorFactory?.getEditorAllowFn?.(this.columns[cell]); }
     return !editorAllowFn || !!editorAllowFn(row, cell, this as unknown as SlickGrid, this.getDataItem(row));
   }
 
