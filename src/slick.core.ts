@@ -1979,11 +1979,6 @@ const SlickCore = {
     Replace: "REP"
   },
 
-  'CellSelectTriggerType': {
-    Keypress: 'K',
-    Click: 'C'
-  } as const,
-
   'ValueFilterMode': {
     None: 'NONE',
     DeDuplicate: 'DEDP',
@@ -2002,7 +1997,7 @@ const SlickCore = {
 export const {
   EditorLock, Event, EventData, EventHandler, Group, GroupTotals, NonDataRow, Range, CopyRange, DragExtendHandle,
   RegexSanitizer, GlobalEditorLock, keyCode, preClickClassName, GridAutosizeColsMode, ColAutosizeMode,
-  RowSelectionMode, CellSelectionMode, CellSelectTriggerType, ValueFilterMode, WidthEvalMode
+  RowSelectionMode, CellSelectionMode, ValueFilterMode, WidthEvalMode
 } = SlickCore;
 
 // also add to global object when exist

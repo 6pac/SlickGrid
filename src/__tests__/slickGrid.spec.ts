@@ -1194,6 +1194,7 @@ describe('SlickGrid core file', () => {
             caller: 'SlickGrid.setSelectedRows',
             changedSelectedRows: [0],
             changedUnselectedRows: [],
+            isClick: false,
             previousSelectedRows: [],
             rows: [0],
           },

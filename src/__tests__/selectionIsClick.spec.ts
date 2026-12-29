@@ -4,12 +4,10 @@ import { SlickCellSelectionModel } from '../plugins/slick.cellselectionmodel.js'
 import { SlickCheckboxSelectColumn } from '../plugins/slick.checkboxselectcolumn.js';
 import { SlickHybridSelectionModel } from '../plugins/slick.hybridselectionmodel.js';
 import { SlickRowSelectionModel } from '../plugins/slick.rowselectionmodel.js';
-import { CellSelectTriggerType, SlickEvent, SlickRange } from '../slick.core.js';
+import { SlickEvent, SlickRange } from '../slick.core.js';
 import { SlickGrid } from '../slick.grid.js';
 
-const { Click, Keypress } = CellSelectTriggerType;
-
-describe('cellSelectTriggerType', () => {
+describe('isClick', () => {
   let container: HTMLDivElement;
   let grid: SlickGrid;
   let activeCell: any[];
@@ -31,9 +29,9 @@ describe('cellSelectTriggerType', () => {
     activeCell = [];
     rows = [];
     ranges = [];
-    grid.onActiveCellChanged.subscribe((_e, args) => activeCell.push(args.cellSelectTriggerType));
-    grid.onSelectedRowsChanged.subscribe((_e, args) => rows.push(args.cellSelectTriggerType));
-    model.onSelectedRangesChanged.subscribe((e) => ranges.push(e.getNativeEvent<CustomEvent>()?.detail?.cellSelectTriggerType));
+    grid.onActiveCellChanged.subscribe((_e, args) => activeCell.push(args.isClick));
+    grid.onSelectedRowsChanged.subscribe((_e, args) => rows.push(args.isClick));
+    model.onSelectedRangesChanged.subscribe((e) => ranges.push(e.getNativeEvent<CustomEvent>()?.detail?.isClick));
   };
   const fire = (row: number, event: Event) => grid.getCellNode(row, 0)!.dispatchEvent(event);
   const click = (row: number, init: MouseEventInit = {}) => fire(row, new MouseEvent('click', { bubbles: true, ...init }));
@@ -62,57 +60,57 @@ describe('cellSelectTriggerType', () => {
   ])('with the %s selection model', (_name, createModel) => {
     beforeEach(() => createGrid(createModel()));
 
-    it('should be Click after a click', () => {
+    it('should be true after a click', () => {
       click(1);
 
-      expect(activeCell).toEqual([Click]);
-      expect(rows).toEqual([Click]);
-      expect(ranges).toEqual([Click]);
+      expect(activeCell).toEqual([true]);
+      expect(rows).toEqual([true]);
+      expect(ranges).toEqual([true]);
     });
 
-    it('should be Keypress after moving with an arrow key', () => {
+    it('should be false after moving with an arrow key', () => {
       click(1);
       reset();
       press('ArrowDown');
 
-      expect(activeCell).toEqual([Keypress]);
-      expect(rows).toEqual([Keypress]);
-      expect(ranges).toEqual([Keypress]);
+      expect(activeCell).toEqual([false]);
+      expect(rows).toEqual([false]);
+      expect(ranges).toEqual([false]);
     });
 
-    it('should be undefined when code moves the active cell or selects, even after a user action', () => {
+    it('should be false when code moves the active cell or selects, even after a user action', () => {
       click(1);
       reset();
       grid.setActiveCell(2, 0);
       grid.setSelectedRows([3]);
 
-      expect(activeCell).toEqual([undefined]);
-      expect(rows).toEqual([undefined, undefined]);
-      expect(ranges).toEqual([undefined, undefined]);
+      expect(activeCell).toEqual([false]);
+      expect(rows).toEqual([false, false]);
+      expect(ranges).toEqual([false, false]);
     });
   });
 
-  it('should be Click when Ctrl+click adds a row', () => {
+  it('should be true when Ctrl+click adds a row', () => {
     createGrid(new SlickRowSelectionModel());
     click(0);
     reset();
     click(2, { ctrlKey: true });
 
-    expect(rows).toEqual([Click]);
+    expect(rows).toEqual([true]);
     expect(grid.getSelectedRows()).toEqual([0, 2]);
   });
 
-  it('should be Keypress when Shift+Arrow extends the selection', () => {
+  it('should be false when Shift+Arrow extends the selection', () => {
     createGrid(new SlickCellSelectionModel());
     click(0);
     reset();
     press('ArrowDown', { shiftKey: true });
 
-    expect(rows).toEqual([Keypress]);
+    expect(rows).toEqual([false]);
     expect(grid.getSelectedRows()).toEqual([0, 1]);
   });
 
-  it('should be set when a checkbox toggles a row', () => {
+  it('should follow how a checkbox toggles a row', () => {
     const checkbox = new SlickCheckboxSelectColumn();
     createGrid(new SlickRowSelectionModel({ selectActiveRow: false }), [checkbox.getColumnDefinition(), { id: 'a', field: 'a', name: 'A' }]);
     grid.registerPlugin(checkbox);
@@ -120,21 +118,21 @@ describe('cellSelectTriggerType', () => {
     grid.getCellNode(1, 0)!.querySelector('input')!.click();
     press(' ');
 
-    expect(rows).toEqual([Click, Keypress]);
+    expect(rows).toEqual([true, false]);
   });
 
-  it('should be Click during a drag, including the timer that auto-scrolls between its events', () => {
+  it('should be true during a drag, including the timer that auto-scrolls between its events', () => {
     createGrid(new SlickRowSelectionModel());
     grid.onDragInit.subscribe((e) => e.stopImmediatePropagation());
     const options = { bubbles: true, button: 0 };
     fire(0, new MouseEvent('mousedown', options));
     fire(1, new MouseEvent('mousemove', options));
 
-    expect(grid.getCellSelectTriggerType()).toBe(Click);
+    expect(grid.isHandlingClick()).toBe(true);
 
     window.dispatchEvent(new MouseEvent('mouseup', options));
 
-    expect(grid.getCellSelectTriggerType()).toBeUndefined();
+    expect(grid.isHandlingClick()).toBe(false);
   });
 
   it('should be set for a selection model that does not provide it', () => {
@@ -153,7 +151,7 @@ describe('cellSelectTriggerType', () => {
     createGrid(model);
     click(1);
 
-    expect(rows).toEqual([Click]);
+    expect(rows).toEqual([true]);
   });
 
   it('should be cleared when a handler throws', () => {
@@ -167,6 +165,6 @@ describe('cellSelectTriggerType', () => {
     window.removeEventListener('error', onError);
 
     expect(onError).toHaveBeenCalled();
-    expect(grid.getCellSelectTriggerType()).toBeUndefined();
+    expect(grid.isHandlingClick()).toBe(false);
   });
 });
