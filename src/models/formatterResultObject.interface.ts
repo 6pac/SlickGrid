@@ -9,6 +9,14 @@ export interface FormatterResultObject {
   toolTip?: string;
 
   /**
+   * Optional inline style for the cell div container, as a CSS string or a style object.
+   * It is replaced each time the cell is formatted, so a formatter that stops returning it removes it.
+   * Leave the cell's position and size to the grid.
+   * e.g.: `'background-color: #fdd'` or `{ backgroundColor: '#fdd' }`
+   */
+  style?: string | Partial<CSSStyleDeclaration>;
+
+  /**
    * optionally insert an HTML element after the element target
    * for example we use this technique to take a div containing the row detail and insert it after the `.slick-cell`
    * e.g.: <div class="slick-cell"></div><div class="row-detail">...</div>

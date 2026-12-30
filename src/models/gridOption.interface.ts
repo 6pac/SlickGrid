@@ -10,6 +10,7 @@ import type {
   StickyRows,
   CustomTooltipOption,
   EditCommand,
+  EditorAllowFn,
   EditorConstructor,
   ExcelCopyBufferOption,
   Formatter,
@@ -108,6 +109,15 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
   /** defaults to LegacyOff, Grid Autosize Columns Mode used when calling "autosizeColumns()" method */
   autosizeColsMode?: GridAutosizeColsModeValue;
 
+  /** defaults to false, autosize the columns once when the grid is initialized. It has no effect when `autosizeColsMode` is `None` or `LegacyOff` */
+  autosizeColsOnInit?: boolean;
+
+  /**
+   * defaults to false, fit the columns again whenever the width of the viewport changes, for example when the grid is resized or gets a vertical scrollbar.
+   * It only applies when `autosizeColsMode` is `FitColsToViewport` (`LegacyForceFit` always does it).
+   */
+  autosizeColsOnResize?: boolean;
+
   /** defaults to 4, autosize column padding in pixel */
   autosizeColPaddingPx?: number;
 
@@ -119,6 +129,12 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
    * It uses the current column widths, without measuring any content, and it is done only once.
    */
   autoSizeGridToColumns?: boolean;
+
+  /**
+   * defaults to false, when autosizing a column to its longest text, ignore the longest 5% of the values if they are much longer than the others.
+   * It prevents a few long values from widening the whole column.
+   */
+  autosizeTrimOutliers?: boolean;
 
   /** CSS class name used to simulate cell flashing */
   cellFlashingCssClass?: string;
@@ -177,8 +193,8 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
   /** option to intercept edit commands and implement undo support. */
   editCommandHandler?: (item: any, column: C, command: EditCommand) => void;
 
-  /** Editor classes factory */
-  editorFactory?: null | { getEditor: (col: C) => EditorConstructor; };
+  /** Editor classes factory, it can also provide the `editorAllow` function of the columns that don't define one */
+  editorFactory?: null | { getEditor: (col: C) => EditorConstructor; getEditorAllowFn?: (col: C) => EditorAllowFn | null | undefined; };
 
   /** a global singleton editor lock. */
   editorLock?: SlickEditorLock;
