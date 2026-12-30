@@ -39,11 +39,8 @@ describe('SlickDatView core file', () => {
 
   it('ignores whitespace-only values in numeric group totals', () => {
     dv = new SlickDataView({});
-    dv.setItems([
-      { id: 1, category: 'A', amount: ' ' },
-      { id: 2, category: 'A', amount: 0 },
-      { id: 3, category: 'A', amount: 10 },
-    ]);
+    const amounts = [' ', '\t', '\n', '\u00a0', 0, ' 10 '];
+    dv.setItems(amounts.map((amount, id) => ({ id, category: 'A', amount })));
     dv.setGrouping({
       getter: 'category',
       aggregators: [
