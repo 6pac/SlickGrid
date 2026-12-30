@@ -284,15 +284,30 @@ describe('CellExternalCopyManager', () => {
         }
       }));
 
-    it('should focus on the grid after "onSelectedRangesChanged" is triggered', () => {
+    it.each([
+      ['a range of cells', [new SlickRange(0, 0, 1, 1)]],
+      ['several single cells', [new SlickRange(0, 0, 0, 0), new SlickRange(2, 1, 2, 1)]],
+    ])('should focus on the grid when "onSelectedRangesChanged" is triggered with %s', (_name, ranges) => {
       vi.spyOn(gridStub, 'getSelectionModel').mockReturnValue(mockGetSelectionModel as any);
-      const gridFocusSpy = vi.spyOn(gridStub, 'focus');
+      const gridFocusSpy = vi.spyOn(gridStub, 'focus').mockClear();
 
       plugin.init(gridStub);
-      const eventData = { ...new SlickEventData(), preventDefault: vi.fn() } as unknown as SlickEventData;
-      mockGetSelectionModel.onSelectedRangesChanged.notify([new SlickRange(0, 0, 0, 0)], eventData, gridStub);
+      mockGetSelectionModel.onSelectedRangesChanged.notify(ranges, new SlickEventData(), gridStub);
 
       expect(gridFocusSpy).toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a single cell', [new SlickRange(0, 0, 0, 0)]],
+      ['an empty selection', []],
+    ])('should leave the focus alone when "onSelectedRangesChanged" is triggered with %s', (_name, ranges) => {
+      vi.spyOn(gridStub, 'getSelectionModel').mockReturnValue(mockGetSelectionModel as any);
+      const gridFocusSpy = vi.spyOn(gridStub, 'focus').mockClear();
+
+      plugin.init(gridStub);
+      mockGetSelectionModel.onSelectedRangesChanged.notify(ranges, new SlickEventData(), gridStub);
+
+      expect(gridFocusSpy).not.toHaveBeenCalled();
     });
 
     it('should unsubscribe from the grid and selection model events when destroyed', () => {
