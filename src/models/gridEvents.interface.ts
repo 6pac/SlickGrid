@@ -2,7 +2,7 @@ import type { Column, CompositeEditorOption, CssStyleHash, Editor, EditorValidat
 import type { SlickGrid } from '../slick.grid.js';
 import type { SlickRange, SlickCopyRange } from '../slick.core.js';
 export interface SlickGridArg { grid: SlickGrid; }
-export interface OnActiveCellChangedEventArgs extends SlickGridArg { cell: number; row: number; }
+export interface OnActiveCellChangedEventArgs extends SlickGridArg { cell: number; row: number; isClick?: boolean; }
 export interface OnAddNewRowEventArgs extends SlickGridArg { item: any; column: Column; }
 export interface OnAfterSetColumnsEventArgs extends SlickGridArg { newColumns: Column[]; }
 export interface OnAutosizeColumnsEventArgs extends SlickGridArg { columns: Column[]; }
@@ -37,7 +37,7 @@ export interface OnPreHeaderContextMenuEventArgs extends SlickGridArg { node: HT
 export interface OnKeyDownEventArgs extends SlickGridArg { row: number; cell: number; }
 export interface OnValidationErrorEventArgs extends SlickGridArg { row: number; cell: number; validationResults: EditorValidationResult; column: Column; editor: Editor; cellNode: HTMLDivElement; }
 export interface OnRenderedEventArgs extends SlickGridArg { startRow: number; endRow: number; }
-export interface OnSelectedRowsChangedEventArgs extends SlickGridArg { rows: number[]; previousSelectedRows: number[]; changedSelectedRows: number[]; changedUnselectedRows: number[]; caller: string; }
+export interface OnSelectedRowsChangedEventArgs extends SlickGridArg { rows: number[]; previousSelectedRows: number[]; changedSelectedRows: number[]; changedUnselectedRows: number[]; caller: string; isClick?: boolean; }
 export interface OnSetOptionsEventArgs extends SlickGridArg { optionsBefore: GridOption; optionsAfter: GridOption; }
 export interface OnActivateChangedOptionsEventArgs extends SlickGridArg { options: GridOption; }
 export interface OnScrollEventArgs extends SlickGridArg { scrollLeft: number; scrollTop: number; cell: number; row: number; }
