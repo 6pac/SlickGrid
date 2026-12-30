@@ -131,7 +131,19 @@ grid.onSelectedRowsChanged.subscribe((_e, args) => {
 
 - [`getSelectedRows`](/reference/grid#m-getSelectedRows) throws if no selection model is set.
 - [`setSelectedRows`](/reference/grid#m-setSelectedRows) is ignored while a cell editor is open (the editor lock is active).
-- [`onSelectedRowsChanged`](/reference/grid#evt-onSelectedRowsChanged) reports `rows`, `previousSelectedRows`, `changedSelectedRows`, `changedUnselectedRows`, and `caller`.
+- [`onSelectedRowsChanged`](/reference/grid#evt-onSelectedRowsChanged) reports `rows`, `previousSelectedRows`, `changedSelectedRows`, `changedUnselectedRows`, `caller` and `isClick`.
+
+**What triggered the change.** `isClick` tells a click from a key press or a change made by code, for example to close a dropdown when the user clicks a row but not while they move through the rows with the arrow keys:
+
+```ts
+grid.onSelectedRowsChanged.subscribe((_e, args) => {
+  if (args.isClick) {
+    closeDropdown();
+  }
+});
+```
+
+It is `true` for a click, double-click, tap or drag, and `false` otherwise. A selection that your own code makes while handling one of these events, such as in an `onClick` handler, counts as a click. [`onActiveCellChanged`](/reference/grid#evt-onActiveCellChanged) has it in its args too. The model's `onSelectedRangesChanged` has it in the detail of the native event: `e.getNativeEvent().detail.isClick`.
 
 Row helpers are most meaningful with the row or hybrid model. With the cell model, prefer ranges.
 

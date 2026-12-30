@@ -1,5 +1,5 @@
 ﻿import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
-import type { Column, CustomDataView, EditCommand, Editor, FormatterResultWithHtml, FormatterResultWithText, GridOption, SelectionModel } from '../models';
+import type { Column, CustomDataView, EditCommand, Editor, FormatterResultWithHtml, FormatterResultWithText, GridOption, ItemMetadata, SelectionModel } from '../models';
 import { SlickGrid } from '../slick.grid';
 import { SlickDataView } from '../slick.dataview';
 import { CheckboxEditor, LongTextEditor, TextEditor as InputEditor } from '../slick.editors';
@@ -1194,6 +1194,7 @@ describe('SlickGrid core file', () => {
             caller: 'SlickGrid.setSelectedRows',
             changedSelectedRows: [0],
             changedUnselectedRows: [],
+            isClick: false,
             previousSelectedRows: [],
             rows: [0],
           },
@@ -3293,6 +3294,106 @@ describe('SlickGrid core file', () => {
         expect(result).toBeFalsy();
       });
 
+      describe('editorAllow', () => {
+        const createGrid = (ageColumn: Partial<Column> = {}, options: Partial<GridOption> = {}, metadata?: ItemMetadata) => {
+          const columns = [
+            { id: 'name', field: 'name', name: 'Name' },
+            { id: 'age', field: 'age', name: 'Age', editor: InputEditor, ...ageColumn },
+          ] as Column[];
+          const data: any = [{ id: 0, name: 'John', age: 20, locked: true }, { id: 1, name: 'Jane', age: 30 }];
+          data.getItemMetadata = (row: number) => (row === 0 ? metadata : null);
+          grid = new SlickGrid<any, Column>(container, data, columns, { ...defaultOptions, enableCellNavigation: true, editable: true, autoEdit: false, ...options });
+          return data;
+        };
+        const canEdit = (row: number) => {
+          grid.setActiveCell(row, 1);
+          grid.editActiveCell();
+          const isEditing = !!grid.getCellEditor();
+          grid.getEditorLock()!.cancelCurrentEdit();
+          return isEditing;
+        };
+
+        it('should only open the editor of the cells that the column function allows', () => {
+          createGrid({ editorAllow: (_row, _cell, _grid, item) => !item?.locked });
+
+          expect(canEdit(0)).toBe(false);
+          expect(canEdit(1)).toBe(true);
+        });
+
+        it('should call the function with the row, cell, grid and item', () => {
+          const editorAllow = vi.fn(() => true);
+          const data = createGrid({ editorAllow });
+
+          canEdit(1);
+
+          expect(editorAllow).toHaveBeenCalledWith(1, 1, grid, data[1]);
+        });
+
+        it('should call the function without an item on the "Add New" row', () => {
+          const editorAllow = vi.fn(() => false);
+          createGrid({ editorAllow }, { enableAddRow: true });
+
+          expect(canEdit(2)).toBe(false);
+          expect(editorAllow).toHaveBeenCalledWith(2, 1, grid, undefined);
+        });
+
+        it.each([undefined, null, 0, ''])('should not open the editor when the function returns the falsy value %j', (result) => {
+          createGrid({ editorAllow: () => result as any });
+
+          expect(canEdit(1)).toBe(false);
+        });
+
+        it('should not trigger onBeforeEditCell when the cell cannot be edited', () => {
+          createGrid({ editorAllow: () => false });
+          const onBeforeEditCellSpy = vi.spyOn(grid.onBeforeEditCell, 'notify');
+
+          expect(canEdit(1)).toBe(false);
+          expect(onBeforeEditCellSpy).not.toHaveBeenCalled();
+        });
+
+        it.each([
+          ['a click with autoEdit', 'click', undefined, { autoEdit: true }],
+          ['a double-click', 'dblclick', undefined, {}],
+          ['Enter', 'keydown', 'Enter', {}],
+          ['F2', 'keydown', 'F2', {}],
+          ['typing with autoEditByKeypress', 'keydown', 'a', { autoEditByKeypress: true }],
+        ])('should apply to %s', (_name, type, key, options) => {
+          createGrid({ editorAllow: (_row, _cell, _grid, item) => !item?.locked }, options);
+          const open = (row: number) => {
+            grid.setActiveCell(row, 1, false);
+            const event = key ? new KeyboardEvent(type, { key, bubbles: true }) : new MouseEvent(type, { bubbles: true });
+            grid.getCellNode(row, 1)!.dispatchEvent(event);
+            return !!grid.getCellEditor();
+          };
+
+          expect(open(0)).toBe(false);
+          expect(open(1)).toBe(true);
+        });
+
+        it.each(['age', 1])('should use the function of the column metadata found by "%s" before the column one', (key) => {
+          createGrid({ editorAllow: () => true }, {}, { columns: { [key]: { editorAllow: () => false } } });
+
+          expect(canEdit(0)).toBe(false);
+          expect(canEdit(1)).toBe(true);
+        });
+
+        it('should lift the column rule when the column metadata is null', () => {
+          createGrid({ editorAllow: () => false }, {}, { columns: { age: { editorAllow: null } } });
+
+          expect(canEdit(0)).toBe(true);
+          expect(canEdit(1)).toBe(false);
+        });
+
+        it('should fall back to the editorFactory function', () => {
+          const getEditorAllowFn = vi.fn(() => (row: number) => row === 1);
+          createGrid({}, { editorFactory: { getEditor: () => InputEditor as any, getEditorAllowFn } });
+
+          expect(canEdit(0)).toBe(false);
+          expect(canEdit(1)).toBe(true);
+          expect(getEditorAllowFn).toHaveBeenCalledWith(expect.objectContaining({ id: 'age' }));
+        });
+      });
+
       it('should do nothing when trying to commit unchanged Age field Editor', () => {
         const columns = [
           { id: 'name', field: 'name', name: 'Name' },
@@ -5251,6 +5352,56 @@ describe('SlickGrid core file', () => {
           clickHeader('name');
 
           expect(grid.getSortColumns()).toEqual([{ columnId: 'age', sortAsc: false }]);
+        });
+      });
+
+      describe('disableHeaderSort()', () => {
+        const sortHeader = (type: 'click' | 'keydown') => {
+          const event = type === 'click' ? new MouseEvent('click', { bubbles: true }) : new KeyboardEvent('keydown', { key: 'Enter', bubbles: true });
+          container.querySelector('.slick-header-column')!.dispatchEvent(event);
+        };
+        const createSortableGrid = () => {
+          const columns = [{ id: 'name', field: 'name', name: 'Name', sortable: true }] as Column[];
+          grid = new SlickGrid<any, Column>(container, [{ id: 0, name: 'John' }], columns, defaultOptions);
+          return vi.spyOn(grid.onSort, 'notify');
+        };
+
+        it('should clear the sort columns and indicators without triggering onSort', () => {
+          const onSortSpy = createSortableGrid();
+          grid.setSortColumns([{ columnId: 'name', sortAsc: true }]);
+          expect(container.querySelector('.slick-header-column-sorted')).toBeTruthy();
+
+          grid.disableHeaderSort();
+
+          expect(grid.getSortColumns()).toEqual([]);
+          expect(container.querySelector('.slick-header-column-sorted')).toBeNull();
+          expect(onSortSpy).not.toHaveBeenCalled();
+        });
+
+        it.each(['click', 'keydown'] as const)('should ignore a header %s until it is turned back on', (type) => {
+          const onSortSpy = createSortableGrid();
+
+          grid.disableHeaderSort(true);
+          sortHeader(type);
+          expect(onSortSpy).not.toHaveBeenCalled();
+          expect(grid.getSortColumns()).toEqual([]);
+
+          grid.disableHeaderSort(false);
+          sortHeader(type);
+          expect(onSortSpy).toHaveBeenCalledTimes(1);
+          expect(grid.getSortColumns()).toEqual([expect.objectContaining({ columnId: 'name' })]);
+        });
+
+        it('should stay off when the headers are created again, and keep sort columns set from code', () => {
+          const onSortSpy = createSortableGrid();
+
+          grid.disableHeaderSort();
+          grid.setColumns(grid.getColumns());
+          grid.setSortColumns([{ columnId: 'name', sortAsc: false }]);
+          sortHeader('click');
+
+          expect(onSortSpy).not.toHaveBeenCalled();
+          expect(grid.getSortColumns()).toEqual([{ columnId: 'name', sortAsc: false }]);
         });
       });
 
@@ -8662,6 +8813,52 @@ describe('SlickGrid core file', () => {
           container.querySelector('.grid-canvas-left')!.dispatchEvent(event);
 
           expect(onKeyDownSpy).toHaveBeenCalled();
+        });
+
+        describe('committing with Enter when "autoEdit" is enabled', () => {
+          const editAndPressEnter = (row: number, options: Partial<GridOption> = {}) => {
+            const columns = [
+              { id: 'name', field: 'name', name: 'Name' },
+              { id: 'age', field: 'age', name: 'Age', editor: InputEditor },
+            ] as Column[];
+            const data = [{ id: 0, name: 'John', age: 20 }, { id: 1, name: 'Jane', age: 30 }];
+            grid = new SlickGrid<any, Column>(container, data, columns, {
+              ...defaultOptions,
+              enableCellNavigation: true,
+              editable: true,
+              autoEdit: true,
+              ...options,
+            });
+            grid.setActiveCell(row, 1);
+            grid.editActiveCell(InputEditor as any);
+            expect(grid.getCellEditor()).toBeTruthy();
+
+            const event = new CustomEvent('keydown');
+            Object.defineProperty(event, 'key', { writable: true, value: 'Enter' });
+            container.querySelector('.grid-canvas-left')!.dispatchEvent(event);
+          };
+
+          it('should open the editor in the row below', () => {
+            editAndPressEnter(0);
+
+            expect(grid.getActiveCell()).toEqual(expect.objectContaining({ row: 1, cell: 1 }));
+            expect(grid.getCellEditor()).toBeTruthy();
+          });
+
+          it('should close the editor and stay on the cell when it is in the last row', () => {
+            editAndPressEnter(1);
+
+            expect(grid.getActiveCell()).toEqual(expect.objectContaining({ row: 1, cell: 1 }));
+            expect(grid.getCellEditor()).toBeNull();
+            expect(grid.getEditorLock()!.isActive()).toBe(false);
+          });
+
+          it('should open the editor in the add-new row from the last data row', () => {
+            editAndPressEnter(1, { enableAddRow: true });
+
+            expect(grid.getActiveCell()).toEqual(expect.objectContaining({ row: 2, cell: 1 }));
+            expect(grid.getCellEditor()).toBeTruthy();
+          });
         });
 
         it('should commit editor & set focus to next down cell when triggering Enter key with an active Editor', () => {
