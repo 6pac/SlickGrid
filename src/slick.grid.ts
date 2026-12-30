@@ -7851,24 +7851,14 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     this.formatterStyleProps.get(cellNode)?.forEach((prop) => cellNode.style.removeProperty(prop));
     this.formatterStyleProps.delete(cellNode);
     if (style) {
-      const parsed = document.createElement('div').style;
-      if (typeof style === 'string') {
-        [parsed, cellNode.style].forEach((target) => Object.assign(target, { cssText: `${target.cssText};${style}` }));
-      } else if (typeof (style as CSSStyleDeclaration).getPropertyValue === 'function'
-        && typeof (style as CSSStyleDeclaration).getPropertyPriority === 'function'
-        && typeof (style as CSSStyleDeclaration).setProperty === 'function'
-        && typeof (style as CSSStyleDeclaration).item === 'function'
-        && typeof (style as CSSStyleDeclaration).length === 'number') {
-        const declaration = style as CSSStyleDeclaration;
-        Array.from(declaration).forEach((prop) => {
-          const value = declaration.getPropertyValue(prop);
-          const priority = declaration.getPropertyPriority(prop);
-          parsed.setProperty(prop, value, priority);
-          cellNode.style.setProperty(prop, value, priority);
-        });
-      } else {
-        [parsed, cellNode.style].forEach((target) => Object.assign(target, style));
+      if (style instanceof CSSStyleDeclaration) {
+        const props = Array.from(style);
+        props.forEach((prop) => cellNode.style.setProperty(prop, style.getPropertyValue(prop), style.getPropertyPriority(prop)));
+        this.formatterStyleProps.set(cellNode, props);
+        return;
       }
+      const parsed = document.createElement('div').style;
+      [parsed, cellNode.style].forEach((target) => Object.assign(target, typeof style === 'string' ? { cssText: `${target.cssText};${style}` } : style));
       this.formatterStyleProps.set(cellNode, Array.from(parsed));
     }
   }

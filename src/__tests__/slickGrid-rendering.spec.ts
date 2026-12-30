@@ -436,16 +436,17 @@ describe('SlickGrid rendering', () => {
         expect(cellNode.style.cssText).toBe('height: 50px;');
       });
 
-      it('treats a prototype-backed declaration lookalike without setProperty or item as a style object', () => {
-        const style = Object.create({
-          getPropertyValue: () => 'red',
-          getPropertyPriority: () => '',
-          length: 0,
-        });
-        style.backgroundColor = 'red';
-        const slickGrid = mountWithFormatter((_row, _cell, value) => ({ text: value, style }));
+      it('preserves CSS property priorities and custom properties from a CSSStyleDeclaration', () => {
+        const source = document.createElement('div').style;
+        source.setProperty('color', 'red', 'important');
+        source.setProperty('--custom-color', 'blue');
 
-        expect(slickGrid.getCellNode(0, 0)!.style.backgroundColor).toBe('red');
+        const slickGrid = mountWithFormatter((_row, _cell, value) => ({ text: value, style: source }));
+        const cellNode = slickGrid.getCellNode(0, 0)!;
+
+        expect(cellNode.style.getPropertyValue('color')).toBe('red');
+        expect(cellNode.style.getPropertyPriority('color')).toBe('important');
+        expect(cellNode.style.getPropertyValue('--custom-color')).toBe('blue');
       });
     });
 
