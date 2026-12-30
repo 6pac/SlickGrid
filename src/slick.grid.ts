@@ -3754,20 +3754,15 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * @returns {Editor | EditorConstructor | null | undefined} - The editor instance or constructor if available, otherwise `null` or `undefined`.
    */
   protected getEditor(row: number, cell: number): Editor | EditorConstructor | null | undefined {
-    const column = this.columns[cell];
-    const rowMetadata = this.getItemMetadaWhenExists(row);
-    const columnMetadata = rowMetadata?.columns;
+    const editor = this.getCellSetting(row, cell, 'editor');
+    return editor !== undefined ? editor : this._options.editorFactory?.getEditor(this.columns[cell]);
+  }
 
-    if (columnMetadata?.[column.id]?.editor !== undefined) {
-      return columnMetadata[column.id].editor;
-    }
-    if (columnMetadata?.[cell]?.editor !== undefined) {
-      return columnMetadata[cell].editor;
-    }
-    if (column.editor !== undefined) {
-      return column.editor;
-    }
-    return this._options?.editorFactory?.getEditor(column);
+  /** Looks up a setting of a cell: in the column metadata of the row (by id, then by index), then in the column definition. */
+  protected getCellSetting<K extends 'editor' | 'editorAllow'>(row: number, cell: number, key: K): C[K] {
+    const column = this.columns[cell];
+    const metadata = this.getItemMetadaWhenExists(row)?.columns;
+    return [metadata?.[column.id]?.[key], metadata?.[cell]?.[key], column[key]].find((value) => value !== undefined) as C[K];
   }
 
   /**
@@ -3926,7 +3921,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
   /**
   * Checks whether data for the row is loaded, whether the cell is in an “Add New” row
-  * (and the column disallows insert triggering), and whether an editor exists and the cell is not hidden.
+  * (and the column disallows insert triggering), whether an editor exists and the cell is not hidden,
+  * and whether the `editorAllow` function, if any, lets the cell be edited.
   * Returns true if the cell is editable.
   *
   * @param {number} row - The row index of the cell.
@@ -3950,7 +3946,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       return false;
     }
 
-    return true;
+    // is editing this cell allowed? It is unless an `editorAllow` function says otherwise
+    let editorAllowFn = this.getCellSetting(row, cell, 'editorAllow');
+    if (editorAllowFn === undefined) { editorAllowFn = this._options.editorFactory?.getEditorAllowFn?.(this.columns[cell]); }
+    return !editorAllowFn || !!editorAllowFn(row, cell, this as unknown as SlickGrid, this.getDataItem(row));
   }
 
   /**
