@@ -109,11 +109,32 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
   /** defaults to LegacyOff, Grid Autosize Columns Mode used when calling "autosizeColumns()" method */
   autosizeColsMode?: GridAutosizeColsModeValue;
 
+  /** defaults to false, autosize the columns once when the grid is initialized. It has no effect when `autosizeColsMode` is `None` or `LegacyOff` */
+  autosizeColsOnInit?: boolean;
+
+  /**
+   * defaults to false, fit the columns again whenever the width of the viewport changes, for example when the grid is resized or gets a vertical scrollbar.
+   * It only applies when `autosizeColsMode` is `FitColsToViewport` (`LegacyForceFit` always does it).
+   */
+  autosizeColsOnResize?: boolean;
+
   /** defaults to 4, autosize column padding in pixel */
   autosizeColPaddingPx?: number;
 
   /** defaults to 0.75, autosize text average to minimum width ratio */
   autosizeTextAvgToMWidthRatio?: number;
+
+  /**
+   * defaults to false, set the width of the grid container to the total width of the visible columns, plus the vertical scrollbar, when the grid is initialized.
+   * It uses the current column widths, without measuring any content, and it is done only once.
+   */
+  autoSizeGridToColumns?: boolean;
+
+  /**
+   * defaults to false, when autosizing a column to its longest text, ignore the longest 5% of the values if they are much longer than the others.
+   * It prevents a few long values from widening the whole column.
+   */
+  autosizeTrimOutliers?: boolean;
 
   /** CSS class name used to simulate cell flashing */
   cellFlashingCssClass?: string;

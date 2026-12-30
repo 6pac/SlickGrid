@@ -62,7 +62,7 @@ The steps are:
 2. Create the grid and load the data.
 3. Call [`autosizeColumns()`](/reference/grid#m-autosizeColumns).
 
-Step 3 matters. In the modern modes the grid does **not** size columns automatically. See [When to call autosizeColumns()](#when-to-call-autosizecolumns).
+Step 3 matters. By default, the modern modes do **not** size columns automatically. See [When to call autosizeColumns()](#when-to-call-autosizecolumns).
 
 ## Grid options
 
@@ -71,16 +71,21 @@ These options control the viewport behaviour plus global scaling and padding. Pa
 | Option | Default | Purpose |
 | --- | --- | --- |
 | [`autosizeColsMode`](/reference/grid#opt-autosizeColsMode) | `LegacyOff` | The grid mode. A [`GridAutosizeColsMode`](#gridautosizecolsmode) value. |
+| [`autosizeColsOnInit`](/reference/grid#opt-autosizeColsOnInit) | `false` | Size the columns once when the grid is initialized. |
+| [`autosizeColsOnResize`](/reference/grid#opt-autosizeColsOnResize) | `false` | In `FitColsToViewport`, fit the columns again whenever the viewport width changes. |
 | [`autosizeColPaddingPx`](/reference/grid#opt-autosizeColPaddingPx) | `4` | Extra pixels added to each measured column width. |
 | [`autosizeTextAvgToMWidthRatio`](/reference/grid#opt-autosizeTextAvgToMWidthRatio) | `0.75` | Multiplier that turns a string of `m` characters into an estimated average text width. Used by `GetLongestTextAndSub`. |
+| [`autosizeTrimOutliers`](/reference/grid#opt-autosizeTrimOutliers) | `false` | Ignore a few much longer texts when sizing a column to its longest text. |
 | [`colAutosizeTreatAsLockedBelowWidth`](/reference/grid#opt-colAutosizeTreatAsLockedBelowWidth) | `100` | Width (px) below which a small column is left at its natural size instead of being scaled to fill the viewport. |
 | [`viewportSwitchToScrollModeWidthPercent`](/reference/grid#opt-viewportSwitchToScrollModeWidthPercent) | `undefined` | In `FitColsToViewport`, the point at which the grid gives up shrinking and shows a scrollbar. |
 | [`viewportMinWidthPx`](/reference/grid#opt-viewportMinWidthPx) | `undefined` | In `FitViewportToCols`, the minimum viewport width. |
 | [`viewportMaxWidthPx`](/reference/grid#opt-viewportMaxWidthPx) | `undefined` | In `FitViewportToCols`, the maximum viewport width. |
+| [`autoSizeGridToColumns`](/reference/grid#opt-autoSizeGridToColumns) | `false` | Size the grid element to the current column widths at init. See [Sizing the grid to its columns](#sizing-the-grid-to-its-columns). |
 | [`forceFitColumns`](/reference/grid#opt-forceFitColumns) | `false` | Legacy shortcut. If `true`, sets `autosizeColsMode` to `LegacyForceFit` at startup. |
 
 Notes on the less obvious ones:
 
+- **`autosizeTrimOutliers`.** One long value can make a whole column much wider than the rest of its data needs. With this option, the `GetLongestText` and `GetLongestTextAndSub` filters ignore the longest 5% of the sampled texts, but only when the longest text is more than 5% longer than what remains. The ignored cells are cut off with an ellipsis. Empty values don't count. It needs at least 20 values to ignore one, and it never applies to a `colValueArray`.
 - **`viewportSwitchToScrollModeWidthPercent`.** In `FitColsToViewport`, columns wider than the viewport shrink to fit. Past a point, shrinking makes them unreadable. A value of `120` means: if the columns add up to more than 120% of the viewport, stop shrinking and show a horizontal scrollbar instead.
 - **`viewportMinWidthPx` / `viewportMaxWidthPx`.** In `FitViewportToCols`, the grid grows or shrinks its own element to match the columns. These set the limits. If a limit is crossed, the grid clamps to it and falls back to `FitColsToViewport`.
 - **`colAutosizeTreatAsLockedBelowWidth`.** A small column such as a row index or a checkbox is left alone rather than stretched. The grid treats a column as locked when its header text is not ignored, it is not a `sizeToRemaining` column, its content is no wider than its header, and its width is under this threshold.
@@ -183,6 +188,7 @@ Which rows to sample when measuring a column.
 | `FirstNRows` | *Default.* The first `rowSelectionCount` rows (default 200). |
 | `AllRows` | Every row. Most accurate, slowest. |
 | `LastRow` | The last row only. Good when data is sorted ascending. |
+| `FirstNonEmptyRow` | The first row that has a value in this column. Good when every value takes the same width but some are missing. |
 
 ### ValueFilterMode
 
@@ -205,6 +211,24 @@ How a value's width is measured.
 | `Auto` | *Default.* Use canvas when the column has no formatter, or a formatter marked text-only. Otherwise use the DOM. |
 | `TextOnly` | Use the canvas to measure text. Fast, but text only. Do not use with a formatter that returns HTML. |
 | `HTML` | Write the formatter result into a test cell and measure it. Handles HTML content. Slower, because it can cause reflows. |
+
+### WidthBehaviour
+
+A formatter can declare how the width of its output relates to the cell value. `ContentIntelligent` then knows which cells to measure. Set it as a property of the formatter function:
+
+```ts
+const editButtonFormatter: Formatter = (_row, _cell, value) => value ? '<button>Edit</button>' : '';
+editButtonFormatter.WidthBehaviour = WidthBehaviour.FixedNonEmpty;
+```
+
+| Value | Behaviour |
+| --- | --- |
+| `FixedAll` | Every cell has the same width, such as an icon. Measures the first row only. |
+| `FixedNonEmpty` | Every cell has the same width, except the empty ones, such as a link with a fixed label. Measures the first row that has a value. |
+| `Proportional` | A longer value gives a wider cell. The same as not declaring anything: the data type decides. |
+| `Random` | The width does not depend on the length of the value, such as a code shown as a description. Measures each different number or text among the sampled rows. |
+
+The fixed behaviours replace the column's own `rowSelectionMode` and `valueFilterMode`. A `colValueArray` still comes first, and the other column modes ignore the declaration. If the column has a `formatterOverride`, its declaration is used instead of the formatter's.
 
 ## Worked example: strategy per column
 
@@ -265,7 +289,7 @@ The principle: when you already know the widest value a column can hold, pass it
 **Phase 1 — measure each column.** For every column:
 
 1. If the mode is `Locked` or `Guide`, keep `width` and stop.
-2. If the mode is `ContentIntelligent`, detect the data type and apply the default settings for it.
+2. If the mode is `ContentIntelligent`, use the formatter's [`WidthBehaviour`](#widthbehaviour) if it declares one, then detect the data type and apply the default settings for it.
 3. Measure the content:
    - Start from the header width, unless `ignoreHeaderText` is set.
    - If `colValueArray` is set, measure that array and skip the row logic.
@@ -290,6 +314,23 @@ Finally the grid applies the header widths and re-renders. It fires [`onAutosize
 
 To size one column instead of all, call [`autosizeColumn(indexOrId)`](/reference/grid#m-autosizeColumn). It runs phase 1 for that column and applies the result.
 
+## Sizing the grid to its columns
+
+Set the grid option [`autoSizeGridToColumns`](/reference/grid#opt-autoSizeGridToColumns) when you already know the column widths and want the grid to be exactly as wide as they are. This suits a small edit grid or a dropdown. When the grid is initialized, it sets the width of its own element to the total width of the visible columns, plus a vertical scrollbar. With `autoHeight`, it leaves out the scrollbar.
+
+It differs from `FitViewportToCols`: it doesn't measure any content or change a column's width, and it works in every `autosizeColsMode`, including `None`.
+
+It runs once. To follow later changes, such as a resized or hidden column, set the width yourself with [`getColumnTotalWidth()`](/reference/grid#m-getColumnTotalWidth):
+
+```ts
+grid.onColumnsResized.subscribe(() => {
+  container.style.width = `${grid.getColumnTotalWidth(true)}px`;
+  grid.resizeCanvas();
+});
+```
+
+Pass `true` to include the width of a vertical scrollbar. If the element has a border or padding and uses `box-sizing: border-box`, add those to the width too. The option does this for you.
+
 ## Legacy force-fit
 
 Force-fit predates the autosize system. It only rescales the current widths in proportion to fill the viewport. It never measures content, so columns keep their relative sizes and no column reads its data.
@@ -305,7 +346,7 @@ The old [`forceFitColumns: true`](/reference/grid#opt-forceFitColumns) option st
 
 This is the most common point of confusion.
 
-- In the **modern modes** (`IgnoreViewport`, `FitColsToViewport`, `FitViewportToCols`), the grid does **not** size columns on its own. You must call [`autosizeColumns()`](/reference/grid#m-autosizeColumns) yourself, after the data is loaded.
+- In the **modern modes** (`IgnoreViewport`, `FitColsToViewport`, `FitViewportToCols`), the grid does **not** size columns on its own by default. Call [`autosizeColumns()`](/reference/grid#m-autosizeColumns) yourself after the data is loaded, or set the options below.
 - In **`LegacyForceFit`**, the grid re-fits automatically on resize. You rarely call it by hand.
 
 Call `autosizeColumns()` after any change that affects width:
@@ -316,11 +357,28 @@ Call `autosizeColumns()` after any change that affects width:
 
 You can pass a one-off mode: `grid.autosizeColumns(GridAutosizeColsMode.IgnoreViewport)` sizes once in that mode without changing the option.
 
-To re-fit automatically when the grid container resizes, use the **Resizer plugin** with the [`enableAutoSizeColumns`](/reference/grid#opt-enableAutoSizeColumns) grid option. The plugin then calls `autosizeColumns()` for you on container resize. See [Plugins](/in-depth/plugins) and the [plugin reference](/reference/plugins).
+### Sizing automatically
+
+Two grid options, both off by default, make the modern modes size the columns on their own:
+
+- **[`autosizeColsOnInit`](/reference/grid#opt-autosizeColsOnInit)** sizes the columns once when the grid is initialized, using `rowSelectionModeOnInit` where a column sets it. The data must already be loaded, or the columns only fit their header text. It does nothing in the `None` and `LegacyOff` modes.
+- **[`autosizeColsOnResize`](/reference/grid#opt-autosizeColsOnResize)** fits the columns again in `resizeCanvas()` when the width of the viewport has changed, and when a vertical scrollbar appears or goes. It only applies to `FitColsToViewport`. A hidden grid, such as one in an inactive tab, has no width to fit to: call `resizeCanvas()` when you show it. A re-fit replaces column widths that the user set by dragging; a change of height keeps them.
+
+```ts
+const options = {
+  autosizeColsMode: GridAutosizeColsMode.FitColsToViewport,
+  autosizeColsOnInit: true,
+  autosizeColsOnResize: true,
+};
+```
+
+The grid doesn't watch its container: call [`resizeCanvas()`](/reference/grid#m-resizeCanvas) when the container changes size, or use the Resizer plugin, which does it for you.
+
+To re-fit in the other modes when the grid container resizes, use the **Resizer plugin** with the [`enableAutoSizeColumns`](/reference/grid#opt-enableAutoSizeColumns) grid option. The plugin then calls `autosizeColumns()` for you on container resize. See [Plugins](/in-depth/plugins) and the [plugin reference](/reference/plugins).
 
 ## Common pitfalls
 
-- **Nothing happens on init.** In the modern modes you must call `autosizeColumns()` after loading data. It is not automatic.
+- **Nothing happens on init.** In the modern modes, call `autosizeColumns()` after loading data, or set `autosizeColsOnInit`.
 - **Columns size to the header only.** There is no data to measure. Load data first, or supply `colValueArray`.
 - **A slow first paint.** `Content` mode with `valueFilterMode: None` and `rowSelectionMode: AllRows` measures every row through the DOM. On large datasets this is very slow. Prefer `ContentIntelligent`, or set `colValueArray`, a filter mode, or `FirstNRows`.
 - **Broken widths with an HTML formatter.** Canvas measures text only. If a formatter returns HTML, use `WidthEvalMode.HTML` (or leave `Auto`, which detects a text-only formatter). Do not force `TextOnly`.
@@ -336,5 +394,5 @@ To re-fit automatically when the grid container resizes, use the **Resizer plugi
 - Grid methods: [`autosizeColumns()`](/reference/grid#m-autosizeColumns), [`autosizeColumn()`](/reference/grid#m-autosizeColumn), [`reRenderColumns()`](/reference/grid#m-reRenderColumns)
 - Grid event: [`onAutosizeColumns`](/reference/grid#evt-onAutosizeColumns)
 - Column property: [`autoSize`](/reference/column#col-autoSize)
-- Enums: [`GridAutosizeColsMode`, `ColAutosizeMode`, `RowSelectionMode`, `ValueFilterMode`, `WidthEvalMode`](/reference/core)
+- Enums: [`GridAutosizeColsMode`, `ColAutosizeMode`, `RowSelectionMode`, `ValueFilterMode`, `WidthEvalMode`, `WidthBehaviour`](/reference/core)
 - Related chapters: [Formatters](/in-depth/formatters), [Providing data to the grid](/in-depth/providing-data), [Plugins](/in-depth/plugins)

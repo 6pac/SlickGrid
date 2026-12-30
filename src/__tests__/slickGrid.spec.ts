@@ -1194,6 +1194,7 @@ describe('SlickGrid core file', () => {
             caller: 'SlickGrid.setSelectedRows',
             changedSelectedRows: [0],
             changedUnselectedRows: [],
+            isClick: false,
             previousSelectedRows: [],
             rows: [0],
           },
@@ -2886,6 +2887,7 @@ describe('SlickGrid core file', () => {
           const contentRootElm = container.querySelector('.slick-content-root') as HTMLDivElement;
           Object.defineProperty(topHeaderPanelElm, 'offsetHeight', { configurable: true, value: 31 });
           Object.defineProperty(headerRootElm, 'offsetHeight', { configurable: true, value: 50 });
+          vi.spyOn(headerRootElm, 'getBoundingClientRect').mockReturnValue({ height: 50 } as DOMRect);
           grid.resizeCanvas();
 
           expect(grid.getViewportHeight()).toBe(DEFAULT_COLUMN_HEIGHT * data.length);
@@ -2903,7 +2905,7 @@ describe('SlickGrid core file', () => {
           expect(container.classList.contains('slick-auto-height-sticky-header')).toBe(false);
           expect(container.style.getPropertyValue('--slick-sticky-topheader-height')).toBe('');
           expect(container.style.getPropertyValue('--slick-sticky-header-height')).toBe('');
-          expect(contentRootElm.style.top).toBe('40px');
+          expect(contentRootElm.style.top).toBe('50px');
         });
 
         it('should use "autoHeight" without sticky header layers when it is a boolean', () => {
@@ -5301,6 +5303,57 @@ describe('SlickGrid core file', () => {
         firstColHeaderElm?.dispatchEvent(click);
 
         expect(onBeforeSortSpy).not.toHaveBeenCalled();
+      });
+
+      describe('when onBeforeSort returns false', () => {
+        const createGrid = (options: Partial<GridOption> = {}) => {
+          const columns = [
+            { id: 'name', field: 'name', name: 'Name', sortable: true },
+            { id: 'age', field: 'age', name: 'Age', sortable: true },
+          ] as Column[];
+          grid = new SlickGrid<any, Column>(container, [{ id: 0, name: 'John', age: 20 }], columns, { ...defaultOptions, ...options });
+        };
+        const clickHeader = (columnId: string) =>
+          container.querySelector(`.slick-header-column[data-id=${columnId}]`)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
+        it('should not record a sort on an unsorted column', () => {
+          createGrid();
+          grid.onBeforeSort.subscribe(() => false);
+
+          clickHeader('name');
+
+          expect(grid.getSortColumns()).toEqual([]);
+        });
+
+        it.each([
+          ['single column sort', {}],
+          ['multiple column sort', { multiColumnSort: true }],
+          ['tristate sort', { tristateMultiColumnSort: true, multiColumnSort: true }],
+        ])('should keep the current sort columns and directions with %s', (_name, options) => {
+          createGrid(options);
+          const sortColumns = [{ columnId: 'name', sortAsc: false }];
+          grid.setSortColumns(sortColumns);
+          grid.onBeforeSort.subscribe(() => false);
+
+          clickHeader('name');
+          expect(grid.getSortColumns()).toEqual([{ columnId: 'name', sortAsc: false }]);
+
+          clickHeader('age');
+          expect(grid.getSortColumns()).toEqual([{ columnId: 'name', sortAsc: false }]);
+          expect(sortColumns).toEqual([{ columnId: 'name', sortAsc: false }]);
+        });
+
+        it('should keep the sort columns that the handler sets itself', () => {
+          createGrid();
+          grid.onBeforeSort.subscribe(() => {
+            grid.setSortColumns([{ columnId: 'age', sortAsc: false }]);
+            return false;
+          });
+
+          clickHeader('name');
+
+          expect(grid.getSortColumns()).toEqual([{ columnId: 'age', sortAsc: false }]);
+        });
       });
 
       describe('disableHeaderSort()', () => {

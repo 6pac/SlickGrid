@@ -87,6 +87,7 @@ import type {
   RowDockingLayout,
   ResizableOption,
   ElementPosition,
+  WidthBehaviourValue,
 } from './models/index.js';
 import {
   type BasePubSub,
@@ -96,6 +97,7 @@ import {
   GridAutosizeColsMode as GridAutosizeColsMode_,
   RowSelectionMode as RowSelectionMode_,
   ValueFilterMode as ValueFilterMode_,
+  WidthBehaviour as WidthBehaviour_,
   WidthEvalMode as WidthEvalMode_,
   GlobalEditorLock as GlobalEditorLock_,
   preClickClassName as preClickClassName_,
@@ -124,6 +126,7 @@ const ColAutosizeMode = IIFE_ONLY ? Slick.ColAutosizeMode : ColAutosizeMode_;
 const GridAutosizeColsMode = IIFE_ONLY ? Slick.GridAutosizeColsMode : GridAutosizeColsMode_;
 const RowSelectionMode = IIFE_ONLY ? Slick.RowSelectionMode : RowSelectionMode_;
 const ValueFilterMode = IIFE_ONLY ? Slick.ValueFilterMode : ValueFilterMode_;
+const WidthBehaviour = IIFE_ONLY ? Slick.WidthBehaviour : WidthBehaviour_;
 const WidthEvalMode = IIFE_ONLY ? Slick.WidthEvalMode : WidthEvalMode_;
 
 const SlickEvent = IIFE_ONLY ? Slick.Event : SlickEvent_;
@@ -367,8 +370,12 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     enableTextSelectionOnCells: false,
     dataItemColumnValueExtractor: null,
     autosizeColsMode: GridAutosizeColsMode.LegacyOff,
+    autosizeColsOnInit: false,
+    autosizeColsOnResize: false,
     autosizeColPaddingPx: 4,
     autosizeTextAvgToMWidthRatio: 0.75,
+    autoSizeGridToColumns: false,
+    autosizeTrimOutliers: false,
     colAutosizeTreatAsLockedBelowWidth: 100,
     docking: {
       maxColumnViewportWidthPercent: 60,
@@ -486,6 +493,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected columnCssRulesR?: CSSStyleRule[];
   protected viewportH = 0;
   protected viewportW = 0;
+  protected fittedViewportWidth?: number; // inner width of the viewport that the columns were last fitted to
   protected canvasWidth = 0;
   protected canvasWidthL = 0;
   protected canvasWidthR = 0;
@@ -540,6 +548,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected selectionRightCell!: number;
 
   protected selectionModel?: SelectionModel;
+  protected clickActive = false;
+  protected cellDragActive = false;
   protected selectedRangesChangedHandler = this.handleSelectedRangesChanged.bind(this); // same reference to unsubscribe from a replaced selection model
   protected selectedRows: number[] = [];
   protected selectedRanges: SlickRange_[] = [];
@@ -996,6 +1006,9 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     if (!this.initialized) {
       this.initialized = true;
 
+      if (this._options.autoSizeGridToColumns) {
+        this.sizeContainerToColumns();
+      }
       this.getViewportWidth();
       this.getViewportHeight();
       this.refreshDockingLayout();
@@ -1057,7 +1070,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       }
 
       this._bindingEventService.bind(this._headerScroller, 'contextmenu', this.handleHeaderContextMenu.bind(this) as EventListener);
-      this._bindingEventService.bind(this._headerScroller, 'click', this.handleHeaderClick.bind(this) as EventListener);
+      this._bindingEventService.bind(this._headerScroller, 'click', this.withClickActive(this.handleHeaderClick) as EventListener);
       this._bindingEventService.bind(this._headerRowScrollerL, 'scroll', this.handleHeaderRowScroll.bind(this) as EventListener);
 
       if (this._options.createFooterRow) {
@@ -1084,8 +1097,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       this._bindingEventService.bind(this._focusSink2, 'keydown', this.handleKeyDown.bind(this) as EventListener);
 
       this._bindingEventService.bind(this._canvas, 'keydown', this.handleKeyDown.bind(this) as EventListener);
-      this._bindingEventService.bind(this._canvas, 'click', this.handleClick.bind(this) as EventListener);
-      this._bindingEventService.bind(this._canvas, 'dblclick', this.handleDblClick.bind(this) as EventListener);
+      this._bindingEventService.bind(this._canvas, 'click', this.withClickActive(this.handleClick) as EventListener);
+      this._bindingEventService.bind(this._canvas, 'dblclick', this.withClickActive(this.handleDblClick) as EventListener);
       this._bindingEventService.bind(this._canvas, 'contextmenu', this.handleContextMenu.bind(this) as EventListener);
       this._bindingEventService.bind(this._canvas, 'mouseover', this.handleCellMouseOver.bind(this) as EventListener);
       this._bindingEventService.bind(this._canvas, 'mouseout', this.handleCellMouseOut.bind(this) as EventListener);
@@ -1097,10 +1110,34 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
       this.createDraggable();
 
+      if (this._options.autosizeColsOnInit && this._options.autosizeColsMode !== GridAutosizeColsMode.LegacyOff) {
+        this.internalAutosizeColumns(undefined, true);
+      }
+      this.fittedViewportWidth = this.getViewportInnerWidth();
+
       if (!this._options.suppressCssChangesOnHiddenInit) {
         this.restoreCssFromHiddenInit();
       }
     }
+  }
+
+  /** Returns true while the grid is handling a click, double-click or drag, so that selection models can tell it from a key press or a change made by code. */
+  isHandlingClick(): boolean {
+    // auto-scroll extends the selection from a timer, in between the drag events
+    return this.clickActive || this.cellDragActive;
+  }
+
+  /** Wraps an event handler so that the grid knows that it is handling a click while the handler runs. */
+  protected withClickActive<A extends any[], R>(handler: (...args: A) => R): (...args: A) => R {
+    return (...args: A) => {
+      const wasActive = this.clickActive;
+      this.clickActive = true;
+      try {
+        return handler.apply(this, args);
+      } finally {
+        this.clickActive = wasActive;
+      }
+    };
   }
 
   /** Create the cell drag interaction using the active selection model's modifier-key policy. */
@@ -1118,10 +1155,16 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       // the slick cell parent must always contain `.dnd` and/or `.cell-reorder` class to be identified as draggable
       allowDragFromClosest: this._options.allowDragFromClosest,
       preventDragFromKeys,
-      onDragInit: this.handleDragInit.bind(this),
-      onDragStart: this.handleDragStart.bind(this),
+      onDragInit: this.withClickActive(this.handleDragInit),
+      onDragStart: (e: DragEvent, dd: DragPosition) => {
+        this.cellDragActive = true;
+        return this.handleDragStart(e, dd);
+      },
       onDrag: this.handleDrag.bind(this),
-      onDragEnd: this.handleDragEnd.bind(this),
+      onDragEnd: this.withClickActive((e: DragEvent, dd: DragPosition) => {
+        this.cellDragActive = false;
+        this.handleDragEnd(e, dd);
+      }),
     });
   }
 
@@ -1772,6 +1815,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
             return;
           }
 
+          const currentSortColumns = this.sortColumns;
+          this.sortColumns = currentSortColumns.map((col) => ({ ...col }));
           const previousSortColumns = this.sortColumns.slice();
           let sortColumn: ColumnSort | null = null;
           let i = 0;
@@ -1841,9 +1886,12 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
             };
           }
 
+          const newSortColumns = this.sortColumns;
           if (this.triggerEvent(this.onBeforeSort, onSortArgs, e).getReturnValue() !== false) {
             this.setSortColumns(this.sortColumns);
             this.triggerEvent(this.onSort, onSortArgs, e);
+          } else if (this.sortColumns === newSortColumns) {
+            this.sortColumns = currentSortColumns;
           }
         }
       };
@@ -2631,6 +2679,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * @param {boolean} [isInit] - If `true`, applies initial settings for autosizing.
    */
   protected internalAutosizeColumns(autosizeMode?: GridAutosizeColsModeValue, isInit?: boolean) {
+    this.fittedViewportWidth = this.getViewportInnerWidth();
+
     // LogColWidths();
     autosizeMode = autosizeMode || this._options.autosizeColsMode;
     if (autosizeMode === GridAutosizeColsMode.LegacyForceFit || autosizeMode === GridAutosizeColsMode.LegacyOff) {
@@ -2795,8 +2845,11 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     const dl = this.getDataLength(); // getDataItem();
     const isoDateRegExp = new RegExp(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z/);
 
-    // ContentIntelligent takes settings from column data type
-    if (autoSize.autosizeMode === ColAutosizeMode.ContentIntelligent) {
+    // ContentIntelligent takes settings from column data type, unless the formatter always returns the same width
+    const widthBehaviour = this.getFormatterWidthBehaviour(columnDef);
+    const isFixedWidth = widthBehaviour === WidthBehaviour.FixedAll || widthBehaviour === WidthBehaviour.FixedNonEmpty;
+    if (autoSize.autosizeMode === ColAutosizeMode.ContentIntelligent && !isFixedWidth) {
+      const isRandomWidth = widthBehaviour === WidthBehaviour.Random;
       // default to column colDataTypeOf (can be used if initially there are no data rows)
       let colDataTypeOf = autoSize.colDataTypeOf;
       let colDataItem: any;
@@ -2819,10 +2872,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         autoSize.colValueArray = [true, false];
       }
       if (colDataTypeOf === 'number') {
-        autoSize.valueFilterMode = ValueFilterMode.GetGreatestAndSub;
+        autoSize.valueFilterMode = isRandomWidth ? ValueFilterMode.DeDuplicate : ValueFilterMode.GetGreatestAndSub;
       }
       if (colDataTypeOf === 'string') {
-        autoSize.valueFilterMode = ValueFilterMode.GetLongestText;
+        autoSize.valueFilterMode = isRandomWidth ? ValueFilterMode.DeDuplicate : ValueFilterMode.GetLongestText;
         autoSize.allowAddlPercent = 5;
       }
       if (colDataTypeOf === 'date') {
@@ -2854,6 +2907,26 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     autoSize.widthPx = colWidth;
   }
 
+  /** Returns the `WidthBehaviour` declared by the formatter that is used to measure the column, or undefined when it doesn't declare any. */
+  protected getFormatterWidthBehaviour(columnDef: C): WidthBehaviourValue | undefined {
+    return ((columnDef.formatterOverride || columnDef.formatter) as Formatter | undefined)?.WidthBehaviour;
+  }
+
+  /**
+   * Finds the longest text of the selected rows. With the `autosizeTrimOutliers` option, the longest 5% of the texts are ignored
+   * when the longest one is more than 5% longer than the rest. Empty values don't count, or a sparse column would look like it is all outliers.
+   */
+  protected getLongestTextRow(rowInfo: RowInfo): { maxLen: number; maxIndex: number } {
+    const rows: { maxLen: number; maxIndex: number }[] = [];
+    for (let i = rowInfo.startIndex; i <= rowInfo.endIndex; i++) {
+      rows.push({ maxLen: (rowInfo.getRowVal(i) || '').length, maxIndex: i });
+    }
+    const longest = rows.reduce((a, b) => (b.maxLen > a.maxLen ? b : a), { maxLen: 0, maxIndex: rowInfo.startIndex });
+    const texts = this._options.autosizeTrimOutliers ? rows.filter((r) => r.maxLen > 0).sort((a, b) => b.maxLen - a.maxLen) : [];
+    const percentile = texts[Math.floor(texts.length / 20)];
+    return percentile && (longest.maxLen - percentile.maxLen) / longest.maxLen > 0.05 ? percentile : longest;
+  }
+
   /**
    * Determines the width needed to render a column’s content. It first measures the header width (if not ignored)
    * and uses it as a baseline. If an explicit colValueArray is provided, it measures that; otherwise, it creates
@@ -2878,7 +2951,6 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     // get header width, if we are taking notice of it
     let i: number;
     let tempVal: any;
-    let maxLen = 0;
     let maxColWidth = 0;
     autoSize.headerWidthPx = 0;
 
@@ -2922,14 +2994,28 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     rowInfo.valueArr = null;
     rowInfo.getRowVal = (j: number) => this.getCellValue(j, columnDef.field as string);
 
-    const rowSelectionMode = (isInit ? autoSize.rowSelectionModeOnInit : undefined) || autoSize.rowSelectionMode;
+    let rowSelectionMode = (isInit ? autoSize.rowSelectionModeOnInit : undefined) || autoSize.rowSelectionMode;
+    let valueFilterMode = autoSize.valueFilterMode;
+
+    // one cell is enough when the formatter always returns the same width
+    const widthBehaviour = autoSize.autosizeMode === ColAutosizeMode.ContentIntelligent ? this.getFormatterWidthBehaviour(columnDef) : undefined;
+    if (widthBehaviour === WidthBehaviour.FixedAll || widthBehaviour === WidthBehaviour.FixedNonEmpty) {
+      rowSelectionMode = widthBehaviour === WidthBehaviour.FixedAll ? RowSelectionMode.FirstRow : RowSelectionMode.FirstNonEmptyRow;
+      valueFilterMode = ValueFilterMode.None;
+    }
 
     if (rowSelectionMode === RowSelectionMode.FirstRow) { rowInfo.endIndex = 0; }
     if (rowSelectionMode === RowSelectionMode.LastRow) { rowInfo.endIndex = rowInfo.startIndex = rowInfo.rowCount - 1; }
     if (rowSelectionMode === RowSelectionMode.FirstNRows) { rowInfo.endIndex = Math.min(autoSize.rowSelectionCount || 0, rowInfo.rowCount) - 1; }
+    if (rowSelectionMode === RowSelectionMode.FirstNonEmptyRow) {
+      const first = rowInfo.startIndex;
+      while (rowInfo.startIndex < rowInfo.endIndex && (rowInfo.getRowVal(rowInfo.startIndex) ?? '') === '') { rowInfo.startIndex++; }
+      if ((rowInfo.getRowVal(rowInfo.startIndex) ?? '') === '') { rowInfo.startIndex = first; }
+      rowInfo.endIndex = rowInfo.startIndex;
+    }
 
     // now use valueFilterMode to further filter selected rows
-    if (autoSize.valueFilterMode === ValueFilterMode.DeDuplicate) {
+    if (valueFilterMode === ValueFilterMode.DeDuplicate) {
       const rowsDict: Record<string, number> = Object.create(null);
       for (i = rowInfo.startIndex; i <= rowInfo.endIndex; i++) {
         tempVal = rowInfo.getRowVal(i);
@@ -2937,13 +3023,14 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
           rowsDict[tempVal] = i;
         }
       }
-      rowInfo.valueArr = Object.keys(rowsDict);
-      rowInfo.rowIndexArr = rowInfo.valueArr.map((v) => rowsDict[v]);
+      // the formatter must get the real values, not the text that they were compared by
+      rowInfo.rowIndexArr = Object.keys(rowsDict).map((v) => rowsDict[v]);
+      rowInfo.valueArr = rowInfo.rowIndexArr.map((row) => rowInfo.getRowVal(row));
       rowInfo.startIndex = 0;
       rowInfo.endIndex = rowInfo.valueArr.length - 1;
     }
 
-    if (autoSize.valueFilterMode === ValueFilterMode.GetGreatestAndSub) {
+    if (valueFilterMode === ValueFilterMode.GetGreatestAndSub) {
       // get greatest abs value in data
       let maxVal;
       let maxAbsVal = -1;
@@ -2964,13 +3051,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       rowInfo.startIndex = rowInfo.endIndex = 0;
     }
 
-    if (autoSize.valueFilterMode === ValueFilterMode.GetLongestTextAndSub) {
-      // get greatest abs value in data
-      let maxIndex = rowInfo.startIndex;
-      for (i = rowInfo.startIndex; i <= rowInfo.endIndex; i++) {
-        tempVal = rowInfo.getRowVal(i);
-        if ((tempVal || '').length > maxLen) { maxLen = tempVal.length; maxIndex = i; }
-      }
+    if (valueFilterMode === ValueFilterMode.GetLongestTextAndSub) {
+      const { maxLen, maxIndex } = this.getLongestTextRow(rowInfo);
       // now substitute a 'm' for all characters
       tempVal = Array(maxLen + 1).join('m');
       widthAdjustRatio = this._options.autosizeTextAvgToMWidthRatio || 0;
@@ -2981,14 +3063,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       rowInfo.startIndex = rowInfo.endIndex = 0;
     }
 
-    if (autoSize.valueFilterMode === ValueFilterMode.GetLongestText) {
-      // get greatest abs value in data
-      maxLen = 0; let maxIndex = rowInfo.startIndex;
-      for (i = rowInfo.startIndex; i <= rowInfo.endIndex; i++) {
-        tempVal = rowInfo.getRowVal(i);
-        if ((tempVal || '').length > maxLen) { maxLen = tempVal.length; maxIndex = i; }
-      }
-      // now substitute a 'c' for all characters
+    if (valueFilterMode === ValueFilterMode.GetLongestText) {
+      const { maxLen, maxIndex } = this.getLongestTextRow(rowInfo);
       tempVal = rowInfo.getRowVal(maxIndex);
       rowInfo.maxLen = maxLen;
       rowInfo.valueArr = [tempVal];
@@ -3909,7 +3985,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     if (!suppressActiveCellChangedEvent) {
       this.triggerEvent<OnActiveCellChangedEventArgs | null>(
         this.onActiveCellChanged,
-        this.getActiveCell() as OnActiveCellChangedEventArgs
+        { ...this.getActiveCell(), isClick: this.isHandlingClick() } as OnActiveCellChangedEventArgs
       );
     }
   }
@@ -4395,6 +4471,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
           caller,
           changedSelectedRows: newSelectedAdditions,
           changedUnselectedRows: newSelectedDeletions,
+          isClick: ne?.detail?.isClick ?? this.isHandlingClick(),
         },
         e
       );
@@ -4913,6 +4990,28 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     return this._activeViewportNode;
   }
 
+  /**
+   * Get the total width of the visible columns in pixel, whatever the width of the viewport is.
+   *
+   * @param {boolean} [includeScrollbar] - also add the width of a vertical scrollbar, whether the grid currently shows one or not. Defaults to false.
+   * @returns {number} - the total width in pixel
+   */
+  getColumnTotalWidth(includeScrollbar = false): number {
+    const columnsWidth = this.getVisibleColumns().reduce((total, column) => total + (column.width || 0), 0);
+    return columnsWidth + (includeScrollbar ? this.scrollbarDimensions?.width || 0 : 0);
+  }
+
+  /** Sets the width of the grid container so that its columns fit exactly, with room for a vertical scrollbar unless the grid grows with its rows (`autoHeight`). */
+  protected sizeContainerToColumns(): void {
+    let width = this.getColumnTotalWidth(!this._options.autoHeight);
+    const style = getComputedStyle(this._container);
+    if (style.boxSizing === 'border-box') {
+      // the CSS width then includes the padding and the border
+      [style.paddingLeft, style.paddingRight, style.borderLeftWidth, style.borderRightWidth].forEach((size) => (width += parseFloat(size) || 0));
+    }
+    Utils.width(this._container, width);
+  }
+
   /** Get the headers width in pixel
   *
   * Iterates over all columns to accumulate the widths for the left and right docking sections,
@@ -5029,8 +5128,6 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       // v11 uses one live content root for both pinned and center columns.
       this._headerRoot.style.left = '';
       this._contentRoot.style.left = '';
-      Utils.width(this._headerRoot, '100%');
-      Utils.width(this._contentRoot, '100%');
       Utils.width(this._headerRowScrollerL, '100%');
       Utils.width(this._headerRowL, this.canvasWidth);
 
@@ -6153,7 +6250,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       }
     } else {
       const style = getComputedStyle(this._container);
-      const containerBoxH = style.boxSizing !== 'content-box' ? this.getVBoxDelta(this._container) : 0;
+      const containerBoxH = this.getVBoxDelta(this._container);
       const topHeaderH =
         this._options.createTopHeaderPanel && this._options.showTopHeaderPanel
           ? this._options.topHeaderPanelHeight! + this.getVBoxDelta(this._topHeaderPanelScroller)
@@ -6165,11 +6262,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       const columnNamesH = this._options.showColumnHeader ? Utils.toFloat(Utils.height(this._headerScroller[0]) as number) : 0;
       // `min-height` can make the rendered box taller than its inline `height`.
       // Measure the effective box so docking budgets are reflected in the child viewport.
-      const containerHeight = Math.max(Utils.toFloat(style.height), this._container.getBoundingClientRect().height || 0);
+      const styleHeight = Utils.toFloat(style.height) + (style.boxSizing === 'border-box' ? 0 : containerBoxH);
+      const containerHeight = Math.max(styleHeight, this._container.getBoundingClientRect().height || 0);
       this.viewportH =
         containerHeight -
-        Utils.toFloat(style.paddingTop) -
-        Utils.toFloat(style.paddingBottom) -
         this.topPanelH -
         topHeaderH -
         preHeaderH -
@@ -6262,7 +6358,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
       if (this._options.autoHeight) {
         let fullHeight = this.paneTopH + this._headerRoot.offsetHeight;
-        fullHeight += this.getVBoxDelta(this._container);
+        fullHeight += getComputedStyle(this._container).boxSizing === 'border-box' ? this.getVBoxDelta(this._container) : 0;
         if (this._options.showTopHeaderPanel) {
           fullHeight += this._options.topHeaderPanelHeight! + this.getVBoxDelta(this._topHeaderPanelScroller);
         }
@@ -6279,12 +6375,20 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
       const isStickyHeader = this.applyAutoHeightStickyHeader();
       let topHeightOffset = Utils.height(this._headerRoot);
-      if (topHeightOffset) {
-        topHeightOffset += this._options.showTopHeaderPanel ? this._options.topHeaderPanelHeight! : 0;
-      } else {
-        topHeightOffset =
-          (this._options.showHeaderRow ? this._options.headerRowHeight! : 0) +
-          (this._options.showPreHeaderPanel ? this._options.preHeaderPanelHeight! : 0);
+      if (!topHeightOffset) {
+        topHeightOffset = this._options.showPreHeaderPanel ? this._options.preHeaderPanelHeight! : 0;
+      }
+      const containerStyle = getComputedStyle(this._container);
+      const paddingX = Utils.toFloat(containerStyle.paddingLeft) + Utils.toFloat(containerStyle.paddingRight);
+      const isAbsolute = (root: HTMLElement) => getComputedStyle(root).position === 'absolute';
+      [this._headerRoot, this._contentRoot].forEach((root) => {
+        Utils.width(root, paddingX && isAbsolute(root) ? `calc(100% - ${paddingX}px)` : '100%');
+      });
+      if (isAbsolute(this._contentRoot)) {
+        topHeightOffset += Utils.toFloat(containerStyle.paddingTop);
+      }
+      if (this._options.showTopHeaderPanel && this._contentRoot.style.position !== 'relative') {
+        topHeightOffset += this._options.topHeaderPanelHeight!;
       }
       // A sticky header root stays in the normal flow, so the content root must not be offset below it.
       Utils.setStyleSize(this._contentRoot, 'top', isStickyHeader ? 0 : topHeightOffset);
@@ -6307,10 +6411,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         this.scrollbarDimensions = this.measureScrollbar();
       }
 
-      if (this._options.forceFitColumns) {
-        this.legacyAutosizeColumns();
-      }
-
+      this.refitColumns();
 
       if (dockingChanged) {
         this.updateColumnCaches();
@@ -6328,6 +6429,23 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       // Since the width has changed, force the render() to reevaluate virtually rendered cells.
       this.lastRenderedScrollLeft = -1;
       this.render();
+    }
+  }
+
+  /**
+   * Fits the columns to the viewport again: always with `forceFitColumns`, otherwise only when its width changed since they were last fitted.
+   * The canvas is also resized for other reasons, such as a change of height, and those must keep the widths that the user chose.
+   * A hidden grid has no width to fit to, so its columns are fitted by the first resize after it is shown.
+   */
+  protected refitColumns(): void {
+    const { autosizeColsMode, autosizeColsOnResize, forceFitColumns } = this._options;
+    if (forceFitColumns) {
+      this.legacyAutosizeColumns();
+    } else if (autosizeColsOnResize && autosizeColsMode === GridAutosizeColsMode.FitColsToViewport && this.fittedViewportWidth !== undefined) {
+      const width = this.getViewportInnerWidth();
+      if (width > 0 && width !== this.fittedViewportWidth) {
+        this.internalAutosizeColumns();
+      }
     }
   }
 
@@ -6469,8 +6587,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         this.resizeCanvas();
       }
 
-      if (this._options.forceFitColumns && oldViewportHasVScroll !== this.viewportHasVScroll) {
-        this.legacyAutosizeColumns();
+      if (oldViewportHasVScroll !== this.viewportHasVScroll) {
+        this.refitColumns();
       }
       this.refreshRowDockingLayout(this.scrollTop, true);
       this.updateCanvasWidth(false);
@@ -10280,8 +10398,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     }
     const events: Array<[string, EventListener]> = [
       ['keydown', this.handleKeyDown.bind(this) as EventListener],
-      ['click', this.handleClick.bind(this) as EventListener],
-      ['dblclick', this.handleDblClick.bind(this) as EventListener],
+      ['click', this.withClickActive(this.handleClick) as EventListener],
+      ['dblclick', this.withClickActive(this.handleDblClick) as EventListener],
       ['contextmenu', this.handleContextMenu.bind(this) as EventListener],
       ['mouseover', this.handleCellMouseOver.bind(this) as EventListener],
       ['mouseout', this.handleCellMouseOut.bind(this) as EventListener],
