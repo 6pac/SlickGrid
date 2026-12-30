@@ -125,6 +125,12 @@ export interface GridOption<C extends BaseColumn = BaseColumn> {
   autosizeTextAvgToMWidthRatio?: number;
 
   /**
+   * defaults to false, set the width of the grid container to the total width of the visible columns, plus the vertical scrollbar, when the grid is initialized.
+   * It uses the current column widths, without measuring any content, and it is done only once.
+   */
+  autoSizeGridToColumns?: boolean;
+
+  /**
    * defaults to false, when autosizing a column to its longest text, ignore the longest 5% of the values if they are much longer than the others.
    * It prevents a few long values from widening the whole column.
    */
