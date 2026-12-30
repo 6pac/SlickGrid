@@ -367,6 +367,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     enableTextSelectionOnCells: false,
     dataItemColumnValueExtractor: null,
     autosizeColsMode: GridAutosizeColsMode.LegacyOff,
+    autosizeColsOnInit: false,
+    autosizeColsOnResize: false,
     autosizeColPaddingPx: 4,
     autosizeTextAvgToMWidthRatio: 0.75,
     colAutosizeTreatAsLockedBelowWidth: 100,
@@ -486,6 +488,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected columnCssRulesR?: CSSStyleRule[];
   protected viewportH = 0;
   protected viewportW = 0;
+  protected fittedViewportWidth?: number; // inner width of the viewport that the columns were last fitted to
   protected canvasWidth = 0;
   protected canvasWidthL = 0;
   protected canvasWidthR = 0;
@@ -540,6 +543,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected selectionRightCell!: number;
 
   protected selectionModel?: SelectionModel;
+  protected clickActive = false;
+  protected cellDragActive = false;
   protected selectedRangesChangedHandler = this.handleSelectedRangesChanged.bind(this); // same reference to unsubscribe from a replaced selection model
   protected selectedRows: number[] = [];
   protected selectedRanges: SlickRange_[] = [];
@@ -563,6 +568,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   protected rowDockingStale = false;
   protected dockingChromeByColumn: Map<number, HTMLElement[]> = new Map<number, HTMLElement[]>();
   protected sortColumns: ColumnSort[] = [];
+  protected headerSortDisabled = false;
   protected columnPosLeft: number[] = [];
   protected columnPosRight: number[] = [];
 
@@ -573,6 +579,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
   /** Defers expensive horizontal virtual-cell renders so compositor offsets can paint first. */
   protected singleViewportRenderTimer?: number;
   protected animationFrameTimeouts = new Set<number>();
+  /** Names of the inline style properties that a formatter last set on each cell node. */
+  protected formatterStyleProps = new WeakMap<HTMLElement, string[]>();
   /** Coalesces sticky-column resolution to one layout pass per animation frame. */
   protected stickyColumnLayoutFrame?: number;
 
@@ -1054,7 +1062,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       }
 
       this._bindingEventService.bind(this._headerScroller, 'contextmenu', this.handleHeaderContextMenu.bind(this) as EventListener);
-      this._bindingEventService.bind(this._headerScroller, 'click', this.handleHeaderClick.bind(this) as EventListener);
+      this._bindingEventService.bind(this._headerScroller, 'click', this.withClickActive(this.handleHeaderClick) as EventListener);
       this._bindingEventService.bind(this._headerRowScrollerL, 'scroll', this.handleHeaderRowScroll.bind(this) as EventListener);
 
       if (this._options.createFooterRow) {
@@ -1081,8 +1089,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       this._bindingEventService.bind(this._focusSink2, 'keydown', this.handleKeyDown.bind(this) as EventListener);
 
       this._bindingEventService.bind(this._canvas, 'keydown', this.handleKeyDown.bind(this) as EventListener);
-      this._bindingEventService.bind(this._canvas, 'click', this.handleClick.bind(this) as EventListener);
-      this._bindingEventService.bind(this._canvas, 'dblclick', this.handleDblClick.bind(this) as EventListener);
+      this._bindingEventService.bind(this._canvas, 'click', this.withClickActive(this.handleClick) as EventListener);
+      this._bindingEventService.bind(this._canvas, 'dblclick', this.withClickActive(this.handleDblClick) as EventListener);
       this._bindingEventService.bind(this._canvas, 'contextmenu', this.handleContextMenu.bind(this) as EventListener);
       this._bindingEventService.bind(this._canvas, 'mouseover', this.handleCellMouseOver.bind(this) as EventListener);
       this._bindingEventService.bind(this._canvas, 'mouseout', this.handleCellMouseOut.bind(this) as EventListener);
@@ -1094,10 +1102,34 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
       this.createDraggable();
 
+      if (this._options.autosizeColsOnInit && this._options.autosizeColsMode !== GridAutosizeColsMode.LegacyOff) {
+        this.internalAutosizeColumns(undefined, true);
+      }
+      this.fittedViewportWidth = this.getViewportInnerWidth();
+
       if (!this._options.suppressCssChangesOnHiddenInit) {
         this.restoreCssFromHiddenInit();
       }
     }
+  }
+
+  /** Returns true while the grid is handling a click, double-click or drag, so that selection models can tell it from a key press or a change made by code. */
+  isHandlingClick(): boolean {
+    // auto-scroll extends the selection from a timer, in between the drag events
+    return this.clickActive || this.cellDragActive;
+  }
+
+  /** Wraps an event handler so that the grid knows that it is handling a click while the handler runs. */
+  protected withClickActive<A extends any[], R>(handler: (...args: A) => R): (...args: A) => R {
+    return (...args: A) => {
+      const wasActive = this.clickActive;
+      this.clickActive = true;
+      try {
+        return handler.apply(this, args);
+      } finally {
+        this.clickActive = wasActive;
+      }
+    };
   }
 
   /** Create the cell drag interaction using the active selection model's modifier-key policy. */
@@ -1115,10 +1147,16 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       // the slick cell parent must always contain `.dnd` and/or `.cell-reorder` class to be identified as draggable
       allowDragFromClosest: this._options.allowDragFromClosest,
       preventDragFromKeys,
-      onDragInit: this.handleDragInit.bind(this),
-      onDragStart: this.handleDragStart.bind(this),
+      onDragInit: this.withClickActive(this.handleDragInit),
+      onDragStart: (e: DragEvent, dd: DragPosition) => {
+        this.cellDragActive = true;
+        return this.handleDragStart(e, dd);
+      },
       onDrag: this.handleDrag.bind(this),
-      onDragEnd: this.handleDragEnd.bind(this),
+      onDragEnd: this.withClickActive((e: DragEvent, dd: DragPosition) => {
+        this.cellDragActive = false;
+        this.handleDragEnd(e, dd);
+      }),
     });
   }
 
@@ -1754,7 +1792,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     this._bindingEventService.unbindAll('colsorts');
     this._headers.forEach((header) => {
       const sortCallback = (e: (MouseEvent | KeyboardEvent) & { target: HTMLElement }) => {
-        if (this.columnResizeDragging || e.target.classList.contains('slick-resizable-handle')) {
+        if (this.headerSortDisabled || this.columnResizeDragging || e.target.classList.contains('slick-resizable-handle')) {
           return;
         }
 
@@ -1769,6 +1807,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
             return;
           }
 
+          const currentSortColumns = this.sortColumns;
+          this.sortColumns = currentSortColumns.map((col) => ({ ...col }));
           const previousSortColumns = this.sortColumns.slice();
           let sortColumn: ColumnSort | null = null;
           let i = 0;
@@ -1838,9 +1878,12 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
             };
           }
 
+          const newSortColumns = this.sortColumns;
           if (this.triggerEvent(this.onBeforeSort, onSortArgs, e).getReturnValue() !== false) {
             this.setSortColumns(this.sortColumns);
             this.triggerEvent(this.onSort, onSortArgs, e);
+          } else if (this.sortColumns === newSortColumns) {
+            this.sortColumns = currentSortColumns;
           }
         }
       };
@@ -2628,6 +2671,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * @param {boolean} [isInit] - If `true`, applies initial settings for autosizing.
    */
   protected internalAutosizeColumns(autosizeMode?: GridAutosizeColsModeValue, isInit?: boolean) {
+    this.fittedViewportWidth = this.getViewportInnerWidth();
+
     // LogColWidths();
     autosizeMode = autosizeMode || this._options.autosizeColsMode;
     if (autosizeMode === GridAutosizeColsMode.LegacyForceFit || autosizeMode === GridAutosizeColsMode.LegacyOff) {
@@ -3462,6 +3507,20 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     });
   }
 
+  /**
+   * Turns sorting from the column headers (by mouse or keyboard) off or on for the whole grid.
+   * Turning it off also clears the sort columns and their indicators. Like `setSortColumns()`, that neither
+   * triggers `onSort` nor changes the order of the data, and `setSortColumns()` can still be called while it is off.
+   *
+   * @param {boolean} [disable=true] - `true` to turn header sorting off, `false` to turn it back on
+   */
+  disableHeaderSort(disable = true): void {
+    this.headerSortDisabled = disable;
+    if (disable) {
+      this.setSortColumns([]);
+    }
+  }
+
   /** Returns the current array of column definitions. */
   getColumns(): C[] {
     return this.columns;
@@ -3737,20 +3796,15 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
    * @returns {Editor | EditorConstructor | null | undefined} - The editor instance or constructor if available, otherwise `null` or `undefined`.
    */
   protected getEditor(row: number, cell: number): Editor | EditorConstructor | null | undefined {
-    const column = this.columns[cell];
-    const rowMetadata = this.getItemMetadaWhenExists(row);
-    const columnMetadata = rowMetadata?.columns;
+    const editor = this.getCellSetting(row, cell, 'editor');
+    return editor !== undefined ? editor : this._options.editorFactory?.getEditor(this.columns[cell]);
+  }
 
-    if (columnMetadata?.[column.id]?.editor !== undefined) {
-      return columnMetadata[column.id].editor;
-    }
-    if (columnMetadata?.[cell]?.editor !== undefined) {
-      return columnMetadata[cell].editor;
-    }
-    if (column.editor !== undefined) {
-      return column.editor;
-    }
-    return this._options?.editorFactory?.getEditor(column);
+  /** Looks up a setting of a cell: in the column metadata of the row (by id, then by index), then in the column definition. */
+  protected getCellSetting<K extends 'editor' | 'editorAllow'>(row: number, cell: number, key: K): C[K] {
+    const column = this.columns[cell];
+    const metadata = this.getItemMetadaWhenExists(row)?.columns;
+    return [metadata?.[column.id]?.[key], metadata?.[cell]?.[key], column[key]].find((value) => value !== undefined) as C[K];
   }
 
   /**
@@ -3897,7 +3951,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     if (!suppressActiveCellChangedEvent) {
       this.triggerEvent<OnActiveCellChangedEventArgs | null>(
         this.onActiveCellChanged,
-        this.getActiveCell() as OnActiveCellChangedEventArgs
+        { ...this.getActiveCell(), isClick: this.isHandlingClick() } as OnActiveCellChangedEventArgs
       );
     }
   }
@@ -3909,7 +3963,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
 
   /**
   * Checks whether data for the row is loaded, whether the cell is in an “Add New” row
-  * (and the column disallows insert triggering), and whether an editor exists and the cell is not hidden.
+  * (and the column disallows insert triggering), whether an editor exists and the cell is not hidden,
+  * and whether the `editorAllow` function, if any, lets the cell be edited.
   * Returns true if the cell is editable.
   *
   * @param {number} row - The row index of the cell.
@@ -3933,7 +3988,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       return false;
     }
 
-    return true;
+    // is editing this cell allowed? It is unless an `editorAllow` function says otherwise
+    let editorAllowFn = this.getCellSetting(row, cell, 'editorAllow');
+    if (editorAllowFn === undefined) { editorAllowFn = this._options.editorFactory?.getEditorAllowFn?.(this.columns[cell]); }
+    return !editorAllowFn || !!editorAllowFn(row, cell, this as unknown as SlickGrid, this.getDataItem(row));
   }
 
   /**
@@ -4082,7 +4140,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     // if so, do not steal the focus from the editor
     if (this.getEditorLock()?.commitCurrentEdit()) {
       this.setFocus();
-      if (this._options.autoEdit && !this._options.autoCommitEdit && navigateCellDown) {
+      const hasRowBelow = this.activeRow < this.getDataLengthIncludingAddNew() - 1;
+      if (this._options.autoEdit && !this._options.autoCommitEdit && navigateCellDown && hasRowBelow) {
         this.navigateDown();
       }
     }
@@ -4378,6 +4437,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
           caller,
           changedSelectedRows: newSelectedAdditions,
           changedUnselectedRows: newSelectedDeletions,
+          isClick: ne?.detail?.isClick ?? this.isHandlingClick(),
         },
         e
       );
@@ -4463,7 +4523,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       return false;
     }
 
-    if (this.currentEditor && !this.getEditorLock().commitCurrentEdit()) {
+    const isRowMoveCell = /move|selectAndMove/.test(this.columns[cell.cell]?.behavior ?? '');
+    if (this.currentEditor && !isRowMoveCell && !this.getEditorLock().commitCurrentEdit()) {
       return false;
     }
 
@@ -5752,6 +5813,10 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       });
     }
 
+    if (!isPrimitiveOrHTML(formatterResult)) {
+      this.applyFormatterStyle(cellDiv, (formatterResult as FormatterResultObject).style);
+    }
+
     // if there is a corresponding row (if not, this is the Add New row or this data hasn't been loaded yet)
     if (item) {
       const cellResult = isPrimitiveOrHTML(formatterResult)
@@ -6290,10 +6355,7 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         this.scrollbarDimensions = this.measureScrollbar();
       }
 
-      if (this._options.forceFitColumns) {
-        this.legacyAutosizeColumns();
-      }
-
+      this.refitColumns();
 
       if (dockingChanged) {
         this.updateColumnCaches();
@@ -6311,6 +6373,23 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
       // Since the width has changed, force the render() to reevaluate virtually rendered cells.
       this.lastRenderedScrollLeft = -1;
       this.render();
+    }
+  }
+
+  /**
+   * Fits the columns to the viewport again: always with `forceFitColumns`, otherwise only when its width changed since they were last fitted.
+   * The canvas is also resized for other reasons, such as a change of height, and those must keep the widths that the user chose.
+   * A hidden grid has no width to fit to, so its columns are fitted by the first resize after it is shown.
+   */
+  protected refitColumns(): void {
+    const { autosizeColsMode, autosizeColsOnResize, forceFitColumns } = this._options;
+    if (forceFitColumns) {
+      this.legacyAutosizeColumns();
+    } else if (autosizeColsOnResize && autosizeColsMode === GridAutosizeColsMode.FitColsToViewport && this.fittedViewportWidth !== undefined) {
+      const width = this.getViewportInnerWidth();
+      if (width > 0 && width !== this.fittedViewportWidth) {
+        this.internalAutosizeColumns();
+      }
     }
   }
 
@@ -6452,8 +6531,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
         this.resizeCanvas();
       }
 
-      if (this._options.forceFitColumns && oldViewportHasVScroll !== this.viewportHasVScroll) {
-        this.legacyAutosizeColumns();
+      if (oldViewportHasVScroll !== this.viewportHasVScroll) {
+        this.refitColumns();
       }
       this.refreshRowDockingLayout(this.scrollTop, true);
       this.updateCanvasWidth(false);
@@ -7804,7 +7883,9 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     if (formatterResult === null || formatterResult === undefined) {
       formatterResult = '';
     }
-    if (isPrimitiveOrHTML(formatterResult)) {
+    const isContentOnly = isPrimitiveOrHTML(formatterResult);
+    this.applyFormatterStyle(cellNode, isContentOnly ? undefined : (formatterResult as FormatterResultObject).style);
+    if (isContentOnly) {
       this.applyHtmlCode(cellNode, formatterResult as string | HTMLElement);
       return;
     }
@@ -7821,6 +7902,20 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     }
     if ((formatterResult as FormatterResultObject).toolTip) {
       cellNode.setAttribute('title', (formatterResult as FormatterResultObject).toolTip!);
+    }
+  }
+
+  /**
+   * Replaces the inline style that a formatter last gave to a cell node, leaving the grid's own inline styles in place.
+   * It only uses the CSSOM, never the `style` attribute, so that it works under a strict Content Security Policy.
+   */
+  protected applyFormatterStyle(cellNode: HTMLElement, style?: FormatterResultObject['style']): void {
+    this.formatterStyleProps.get(cellNode)?.forEach((prop) => cellNode.style.removeProperty(prop));
+    this.formatterStyleProps.delete(cellNode);
+    if (style) {
+      const parsed = document.createElement('div').style;
+      [parsed, cellNode.style].forEach((target) => Object.assign(target, typeof style === 'string' ? { cssText: `${target.cssText};${style}` } : style));
+      this.formatterStyleProps.set(cellNode, Array.from(parsed));
     }
   }
 
@@ -10241,8 +10336,8 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     }
     const events: Array<[string, EventListener]> = [
       ['keydown', this.handleKeyDown.bind(this) as EventListener],
-      ['click', this.handleClick.bind(this) as EventListener],
-      ['dblclick', this.handleDblClick.bind(this) as EventListener],
+      ['click', this.withClickActive(this.handleClick) as EventListener],
+      ['dblclick', this.withClickActive(this.handleDblClick) as EventListener],
       ['contextmenu', this.handleContextMenu.bind(this) as EventListener],
       ['mouseover', this.handleCellMouseOver.bind(this) as EventListener],
       ['mouseout', this.handleCellMouseOut.bind(this) as EventListener],
