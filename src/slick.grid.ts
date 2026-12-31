@@ -7969,6 +7969,12 @@ export class SlickGrid<TData = any, C extends Column<TData> = Column<TData>, O e
     this.formatterStyleProps.get(cellNode)?.forEach((prop) => cellNode.style.removeProperty(prop));
     this.formatterStyleProps.delete(cellNode);
     if (style) {
+      if (style instanceof CSSStyleDeclaration) {
+        const props = Array.from(style);
+        props.forEach((prop) => cellNode.style.setProperty(prop, style.getPropertyValue(prop), style.getPropertyPriority(prop)));
+        this.formatterStyleProps.set(cellNode, props);
+        return;
+      }
       const parsed = document.createElement('div').style;
       [parsed, cellNode.style].forEach((target) => Object.assign(target, typeof style === 'string' ? { cssText: `${target.cssText};${style}` } : style));
       this.formatterStyleProps.set(cellNode, Array.from(parsed));

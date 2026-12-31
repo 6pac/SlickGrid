@@ -326,8 +326,7 @@ describe('SlickGrid rendering', () => {
     describe('formatter style', () => {
       const mountWithFormatter = (formatter: Column['formatter']) => {
         const slickGrid = mount();
-        const gridColumns = slickGrid.getColumns();
-        gridColumns[0].formatter = formatter;
+        const gridColumns = slickGrid.getColumns().map((column, index) => (index === 0 ? { ...column, formatter } : column));
         slickGrid.setColumns(gridColumns);
         return slickGrid;
       };
@@ -389,6 +388,65 @@ describe('SlickGrid rendering', () => {
         });
 
         expect(slickGrid.getCellNode(0, 0)!.style.color).toBe('');
+      });
+
+      it('applies a CSSStyleDeclaration style object to the cell when it is rendered', () => {
+        const source = document.createElement('div').style;
+        source.backgroundColor = 'red';
+        source.fontWeight = 'bold';
+        const slickGrid = mountWithFormatter((_row, _cell, value) => ({ text: value, style: source }));
+        const cellNode = slickGrid.getCellNode(0, 0)!;
+
+        expect(cellNode.style.backgroundColor).toBe('red');
+        expect(cellNode.style.fontWeight).toBe('bold');
+        expect(cellNode.textContent).toBe('Row 0');
+      });
+
+      it('replaces and clears a CSSStyleDeclaration style on later updates', () => {
+        let style: CSSStyleDeclaration | undefined = document.createElement('div').style;
+        style.backgroundColor = 'red';
+        const slickGrid = mountWithFormatter((_row, _cell, value) => ({ text: value, style }));
+
+        const cellNode = slickGrid.getCellNode(0, 0)!;
+        expect(cellNode.style.backgroundColor).toBe('red');
+
+        const replacement = document.createElement('div').style;
+        replacement.color = 'green';
+        style = replacement;
+        slickGrid.updateCell(0, 0);
+        expect(cellNode.style.backgroundColor).toBe('');
+        expect(cellNode.style.color).toBe('green');
+
+        style = undefined;
+        slickGrid.updateRow(0);
+        expect(cellNode.style.cssText).toBe('');
+      });
+
+      it('keeps inline styles that did not come from a CSSStyleDeclaration style', () => {
+        const slickGrid = mountWithFormatter((_row, _cell, value) => value);
+        const cellNode = document.createElement('div');
+        cellNode.style.height = '50px';
+        const source = document.createElement('div').style;
+        source.color = 'red';
+
+        slickGrid.applyFormatResultToCellNode({ text: 'a', style: source }, cellNode);
+        expect(cellNode.style.cssText).toBe('height: 50px; color: red;');
+
+        slickGrid.applyFormatResultToCellNode('b', cellNode);
+        expect(cellNode.style.cssText).toBe('height: 50px;');
+      });
+
+      it('preserves CSS property priorities and custom properties from a CSSStyleDeclaration', () => {
+        const source = document.createElement('div').style;
+        source.setProperty('color', 'red', 'important');
+        source.setProperty('--custom-color', 'blue');
+
+        const slickGrid = mountWithFormatter((_row, _cell, value) => ({ text: value, style: source }));
+        const cellNode = slickGrid.getCellNode(0, 0)!;
+
+        expect(cellNode.style.getPropertyValue('color')).toBe('red');
+        expect(cellNode.style.getPropertyPriority('color')).toBe('important');
+        expect(cellNode.style.getPropertyValue('--custom-color')).toBe('blue');
       });
     });
 
