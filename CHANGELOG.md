@@ -3,6 +3,29 @@
 All notable changes to this project will be documented in this file.
 See [Conventional Commits](https://conventionalcommits.org) for commit guidelines.
 
+# [6.2.0](https://github.com/6pac/SlickGrid/compare/6.1.1...6.2.0) (2026-12-31)
+
+### Bug Fixes
+
+* **core:** apply CSSStyleDeclaration formatter styles ([#1388](https://github.com/6pac/SlickGrid/issues/1388)) ([e8a2d8a](https://github.com/6pac/SlickGrid/commit/e8a2d8a314cee187fae9e171e11792e4234e69e3))
+* **core:** close the editor when Enter commits the last row with autoEdit ([#1372](https://github.com/6pac/SlickGrid/issues/1372)) ([898e67f](https://github.com/6pac/SlickGrid/commit/898e67f25329b493c4fc9780639b1419d2f26a4e))
+* **core:** correct the height and position of the rows in the container ([#1385](https://github.com/6pac/SlickGrid/issues/1385)) ([c811392](https://github.com/6pac/SlickGrid/commit/c811392c648d687e9ae0efaec5dc845e16d70110))
+* **core:** keep the grid inside the padding of its container ([#1384](https://github.com/6pac/SlickGrid/issues/1384)) ([c967452](https://github.com/6pac/SlickGrid/commit/c967452fd270cbf89daddf8f9473d1905af89043))
+* **core:** keep the sort state when onBeforeSort blocks a sort ([#1377](https://github.com/6pac/SlickGrid/issues/1377)) ([3db896e](https://github.com/6pac/SlickGrid/commit/3db896eade30ad319879e14e04b529894165045f))
+* ignore whitespace-only cells in numeric group totals ([#1387](https://github.com/6pac/SlickGrid/issues/1387)) ([8e9cfdc](https://github.com/6pac/SlickGrid/commit/8e9cfdcbb52298e3a95464f57ad8e2027ea95b5d))
+* **plugins:** make cancelEditOnDrag cancel the open edit again ([#1374](https://github.com/6pac/SlickGrid/issues/1374)) ([f4ffcb7](https://github.com/6pac/SlickGrid/commit/f4ffcb7fb4d1f379d585dde0b2759127a4717c9c))
+* **plugins:** only focus the grid from the copy manager for multi-cell selections ([#1373](https://github.com/6pac/SlickGrid/issues/1373)) ([58097ca](https://github.com/6pac/SlickGrid/commit/58097caf94fd14b52f6a701bf871eb7e7f22fe6a))
+
+### Features
+
+* add an option to size the grid to its columns ([#1383](https://github.com/6pac/SlickGrid/issues/1383)) ([cb6a5eb](https://github.com/6pac/SlickGrid/commit/cb6a5eb27045a574b2be056df0569c889206bea0))
+* add editorAllow to decide cell by cell whether the editor can open ([#1378](https://github.com/6pac/SlickGrid/issues/1378)) ([fdda584](https://github.com/6pac/SlickGrid/commit/fdda58481e5f5f74bc13d5130c457e3fc1194240))
+* add options to autosize the columns on init and on resize ([#1381](https://github.com/6pac/SlickGrid/issues/1381)) ([43677a8](https://github.com/6pac/SlickGrid/commit/43677a8bcdfa0e60e4047cbf9b2f89d901444832))
+* **core:** add disableHeaderSort() to turn header sorting off and on ([#1376](https://github.com/6pac/SlickGrid/issues/1376)) ([831d611](https://github.com/6pac/SlickGrid/commit/831d611138d5ec3e79cfe4ad4a2976e68381a7bf))
+* **core:** let formatters return an inline style for the cell ([#1375](https://github.com/6pac/SlickGrid/issues/1375)) ([eced3c5](https://github.com/6pac/SlickGrid/commit/eced3c58ed5336618089432acb954f1121882ce3))
+* tell a click from a key press in the selection events ([#1379](https://github.com/6pac/SlickGrid/issues/1379)) ([b4dafe3](https://github.com/6pac/SlickGrid/commit/b4dafe30b2a412967efb7d5e338490ed5037826e))
+* trim autosize outliers and let formatters declare their width ([#1382](https://github.com/6pac/SlickGrid/issues/1382)) ([d312c75](https://github.com/6pac/SlickGrid/commit/d312c75dc5dc20e5ce4ca2bbc7837a9873f8fbe9))
+
 ## [6.1.1](https://github.com/6pac/SlickGrid/compare/6.1.0...6.1.1) (2026-12-23)
 
 ### Bug Fixes
