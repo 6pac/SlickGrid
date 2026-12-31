@@ -174,11 +174,40 @@ Register these with `registerPlugin`. They are documented briefly here; the [Plu
 | --- | --- | --- |
 | [`SlickRowDetailView`](/reference/plugins) | `RowDetailView` | Expand a row to show a detail panel below it. Register the plugin and add its `getColumnDefinition()` (the expand/collapse toggle) to your columns. |
 
-Pass Row Detail options such as `panelRows`, `preTemplate`, `postTemplate`, and `process` to the `SlickRowDetailView` constructor. The plugin uses a `SlickDataView` and inserts padding items to reserve space below each expanded row. Load `slick.rowdetailview.css` alongside your grid stylesheet.
+Pass Row Detail options such as `panelRows` (or `panelHeight` in pixels), `preTemplate`, `postTemplate`, and `process` to the `SlickRowDetailView` constructor. An expanded row is a single grid row whose height grows by the panel height: the plugin turns on the grid's `enableVariableRowHeight` and wraps its `rowHeightProvider`. Nothing is inserted in, or written to, your data, so the plugin works with any data provider, and details stay open through sorting and filtering. Use `isExpanded(item)` or the `expanded` argument of the toggle events to know a row's state. Load `slick.rowdetailview.css` alongside your grid stylesheet.
 
-In v6, each detail panel is a `.slick-row-detail-container.row-detail-{id}` mounted directly in the grid canvas. It sits over the padding rows reserved below its parent, including shifts introduced by pinned rows, and is sized from those rows' heights; when the parent itself is pinned, the panel stays with its padding rows in the scrolling area rather than under the pinned band. Panels are kept within the visible viewport width when the grid scrolls horizontally. Saving a mounted detail preserves its live DOM, including input values and event listeners. Panels whose padding rows leave the rendered range are removed and recreated; use `saveDetailViewOnScroll` to save their HTML content before they leave the range.
+Each detail panel is a `.slick-row-detail-container.row-detail-{id}` rendered inside its row (`.slick-row.slick-row-detail-expanded`), below the cells, which keep their base height. The panel moves with its row, including into the pinned band when the row is pinned, and is kept within the visible viewport width when the grid scrolls horizontally. The panel element, with its live DOM, input values and event listeners, is kept while the row is expanded and moved back into the row whenever the grid renders it again; `saveDetailViewOnScroll` saves its HTML when the row leaves the rendered range.
 
 For custom styles or tests, target `.slick-row-detail-container` or the item-specific `.row-detail-{id}` class. Detail content mounts directly in this panel, so selectors for `.dynamic-cell-detail`, `.detail-container`, and `.innerDetailView_{id}` must be updated. The panel sets the `13px` line-height that its content inherits; override it on `.slick-row-detail-container` rather than on the template's first element. Panels are not siblings of `.slick-cell`. Row positioning is automatic: remove `rowTopOffsetRenderType` from your grid options. This project's plugin has no `renderMode` option. See [Migrating to v6](/migration/v6#row-detail-view) for the configuration and selector changes.
+
+#### Upgrading Row Detail from 6.0 or 6.1
+
+Up to 6.1, an expanded row reserved its space with padding items that the plugin inserted in the DataView. From 6.2, an expanded row is one taller row and the data is left untouched. Existing configurations keep working, but check the following:
+
+- **Row count.** `dataView.getLength()` and `grid.getDataLength()` count your items only. Remove any code that skipped or subtracted padding rows (exports, selection counts, "x of y" footers, row move targets).
+- **Sorting and filtering.** Details stay open through sorts and filters. `getFilterItem()` is deprecated (it returns the item unchanged and warns once), padding checks in filters and comparers can go, and `collapseAllOnSort` now defaults to `false` and is deprecated.
+- **Expanded state.** Replace `item._collapsed` with the `expanded` argument of `onBeforeRowDetailToggle` (the state the row is about to enter) and `onAfterRowDetailToggle` (the new state), or with `rowDetail.isExpanded(itemOrId)`. The plugin no longer writes `_collapsed`, `_sizePadding`, `_height`, `_isPadding`, `_parent`, `_offset`, `_detailContent` or `_detailViewLoaded` onto items, so code reading them gets `undefined`.
+- **Options.** `keyPrefix` and `useSimpleViewportCalc` are deprecated and ignored. `panelRows` keeps the same pixel height (`Math.ceil(panelRows * 26 / rowHeight) * rowHeight`) without inserting rows; the new `panelHeight` option sets an exact pixel height. `maxRows` caps the panel at `maxRows * rowHeight`, and `resizeDetailView()` sizes the panel to the exact content height.
+- **Grid options.** The plugin turns on `enableVariableRowHeight` and wraps your `rowHeightProvider` (also one set later with `grid.setOptions()`). It no longer raises `minRowBuffer`. If you register the plugin after `grid.init()` with `explicitInitialization`, set `enableVariableRowHeight: true` in the grid options yourself.
+- **Panel DOM and keys.** The panel is a child of its row rather than a sibling in the canvas. Keys typed in the panel no longer reach the grid keyboard navigation.
+- **Subclasses.** The protected `getPaddingItem()`, `applyTemplateNewLineHeight()`, `limitPaddingRows()`, `calculateOutOfRangeViews()`, `calculateOutOfRangeViewsSimplerVersion()`, `renderOverlayPanels()` and `updateOverlayPanelPosition()` are gone; override `mountPanel()`, `createDetailViewElement()` or `updatePanelPosition()` instead.
+- **Viewport events.** `onRowOutOfViewportRange` fires when the grid stops rendering an expanded row, and `onRowBackToViewportRange` fires synchronously when it renders the row again, with the panel already in the DOM.
+
+```diff
+detailView.onAfterRowDetailToggle.subscribe((e, args) => {
+-  if (args.item._collapsed) {
++  if (!args.expanded) {
+     destroyDetail(args.item.id);
+   }
+});
+
+function filter(item) {
+-  item = detailView.getFilterItem(item);
+   return item.title.includes(searchString);
+}
+```
+
+Two grid features support this: the cells of a row keep their base height when the row sets the `--slick-row-extra-height` CSS variable, and `grid.invalidateRowHeights(rows)` re-renders only the rows whose height changed. A sort or filter that keeps the row count now also rebuilds the row heights on the next render, and the row move managers drop rows by row position, so they work with rows of different heights.
 
 ### Row move
 
