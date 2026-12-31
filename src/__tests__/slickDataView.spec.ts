@@ -37,6 +37,23 @@ describe('SlickDatView core file', () => {
     expect(dv.getItems()).toEqual([]);
   });
 
+  it('ignores whitespace-only values in numeric group totals', () => {
+    dv = new SlickDataView({});
+    const amounts = [' ', '\t', '\n', '\u00a0', 0, ' 10 '];
+    dv.setItems(amounts.map((amount, id) => ({ id, category: 'A', amount })));
+    dv.setGrouping({
+      getter: 'category',
+      aggregators: [
+        new Aggregators.Avg('amount'), new Aggregators.Min('amount'),
+        new Aggregators.Max('amount'), new Aggregators.Sum('amount'),
+      ],
+    });
+
+    expect(dv.getGroups()[0].totals).toMatchObject({
+      avg: { amount: 5 }, min: { amount: 0 }, max: { amount: 10 }, sum: { amount: 10 },
+    });
+  });
+
   it('should be able to add items to the DataView', () => {
     const mockData = [
       { id: 1, firstName: 'John', lastName: 'Doe' },
